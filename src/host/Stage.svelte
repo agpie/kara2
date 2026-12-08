@@ -67,7 +67,10 @@
     let raf = 0;
     const draw = () => {
       videoTime = playback.videoTime();
-      if (playback.song && lines.length) frame = frameAt(lines, playback.lyricTime());
+      // Until the song itself is playing (not an ad, not still loading), the
+      // lyrics stay before their first line: title card and first line waiting.
+      const t = playback.started && !playback.adPlaying ? playback.lyricTime() : -Infinity;
+      if (playback.song && lines.length) frame = frameAt(lines, t);
       else if (frame !== NONE) frame = NONE;
       if (baseEl && (frame.kind === 'line' || frame.kind === 'gap')) {
         if (baseEl.textContent !== measuredText || baseEl.offsetWidth !== measuredWidth) measure(baseEl);
@@ -96,7 +99,11 @@
       </div>
     {/if}
 
-    <div class="band">
+    {#if playback.adPlaying}
+      <div class="ad-note">Ad playing · the lyrics start with the song</div>
+    {/if}
+
+    <div class="band" class:away={playback.adPlaying}>
       <div class="dots" aria-hidden="true">
         {#if frame.kind === 'countdown'}
           {#each [3, 2, 1] as n (n)}
@@ -107,14 +114,13 @@
 
       <div class="current">
         {#if frame.kind === 'line' || frame.kind === 'gap'}
-          <span class="line" style="--x: {sweepX}px" use:fitText={current}>
+          <!-- style:--x, not style="…": a whole style attribute would wipe fitText's font size every frame -->
+          <span class="line" style:--x="{sweepX}px" use:fitText={current}>
             <span class="base" bind:this={baseEl}>{current}</span>
             <span class="fill" aria-hidden="true">{current}</span>
           </span>
         {:else if frame.kind === 'instrumental'}
           <span class="marker">♪ instrumental</span>
-        {:else if playback.adPlaying}
-          <span class="marker quiet">Ad playing · click <b>Skip</b> on the video when it appears</span>
         {:else if playback.lyricsStatus === 'loading' && !playback.lyrics}
           <span class="marker quiet">Loading lyrics…</span>
         {/if}
@@ -222,6 +228,22 @@
     justify-items: center;
     gap: 1.2vh;
     background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72) 30%, rgba(0, 0, 0, 0.88));
+  }
+
+  /* Out of the way during an ad, so YouTube's own ad controls show. */
+  .band.away {
+    opacity: 0;
+  }
+  .ad-note {
+    position: absolute;
+    top: 3vh;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.5rem 1.2rem;
+    border-radius: 2rem;
+    background: rgba(0, 0, 0, 0.7);
+    color: #d0d0dc;
+    font-size: 1rem;
   }
 
   .current,

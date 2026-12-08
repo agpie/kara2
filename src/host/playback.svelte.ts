@@ -31,6 +31,8 @@ export class Playback {
   paused = $state(false);
   /** A YouTube ad is playing before (or inside) the song; the lyrics wait. */
   adPlaying = $state(false);
+  /** The song itself (not an ad) has started playing. */
+  started = $state(false);
   lyrics = $state<SongLyrics | null>(null);
   lyricsStatus = $state<LyricsStatus>('loading');
   /** The fetched lyrics don't match the song file's fingerprint (LRCLIB record edited). */
@@ -112,6 +114,7 @@ export class Playback {
     this.adPlaying = false;
     this.paused = false;
     this.#songStarted = false;
+    this.started = false;
     this.#trusted = 0;
     this.#ending = false;
 
@@ -231,6 +234,7 @@ export class Playback {
     this.paused = state === PlayerState.PAUSED;
     if (this.playing) {
       this.#songStarted = true;
+      this.started = true;
       this.adPlaying = false;
     }
     if (this.playing && this.#player) {
@@ -264,6 +268,7 @@ export class Playback {
     this.playing = false;
     this.paused = false;
     this.adPlaying = false;
+    this.started = false;
     this.onEnded(song, reason);
   }
 
