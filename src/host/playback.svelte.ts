@@ -4,6 +4,7 @@
  * what happens when a video won't play.
  */
 import { loadPlayFile } from '../shared/catalog.ts';
+import { videoChoices, type FixChange, type SongFix } from '../shared/fixes.ts';
 import type { IndexEntry, PlayFile } from '../shared/schema.ts';
 import { createClock, type VideoClock } from './clock.ts';
 import { NoSyncedLyrics, getLyrics, matchesCheck, type SongLyrics } from './lyricsStore.ts';
@@ -45,9 +46,14 @@ export class Playback {
   notice = $state<string | null>(null);
   /** The video's own length, once the player knows it. */
   videoDuration = $state(0);
+  /** The video playing now, and the ones that can still be tried for this song, in order. */
+  videoId = $state<string | null>(null);
+  videos = $state<string[]>([]);
 
   /** Called once each time a song stops playing, for whatever reason. */
   onEnded: (song: NowPlaying, reason: EndReason) => void = () => {};
+  /** Called with every emergency fix made to the song playing (see shared/fixes.ts). */
+  onFix: (songId: string, change: FixChange) => void = () => {};
 
   #player: YTPlayer | null = null;
   #clock: VideoClock | null = null;
@@ -59,6 +65,8 @@ export class Playback {
   #applied = -1; // the volume last sent to the player
   #songStarted = false; // the song itself (not an ad) has played
   #trusted = 0; // the last video time read while the song itself was on
+  #loaded: string | null = null; // the video id last sent to the player
+  #earlyError: number | null = null; // an error before the play file arrived
 
   /** Creates the YouTube player inside `element`. Call once, after the Start click. */
   async attach(element: HTMLElement): Promise<void> {
@@ -102,10 +110,14 @@ export class Playback {
     return this.videoDuration > 0 ? this.videoDuration : null;
   }
 
-  /** Plays a song from the start, or from `startAt` seconds (picking up after a reload). */
-  async play(entry: IndexEntry, startAt = 0): Promise<void> {
+  /**
+   * Plays a song from the start, or from `startAt` seconds (picking up after
+   * a reload), applying tonight's fix for it if there is one.
+   */
+  async play(entry: IndexEntry, options: { startAt?: number; fix?: SongFix } = {}): Promise<void> {
     const player = this.#player;
     if (!player) throw new Error('The player is not ready yet');
+    const { fix } = options;
     const token = ++this.#token;
     clearTimeout(this.#retryTimer);
 
@@ -114,21 +126,27 @@ export class Playback {
     this.lyrics = null;
     this.lyricsStatus = 'loading';
     this.lyricsChanged = false;
-    this.videoDuration = 0;
-    this.adPlaying = false;
     this.paused = false;
-    this.#songStarted = false;
-    this.started = false;
-    this.#trusted = 0;
+    this.videos = [];
     this.#ending = false;
-
-    // Start the video at once (the index has its id); the play file, with
-    // the offset and lyrics id, arrives alongside.
+    this.#earlyError = null;
+    this.#loaded = null;
     this.#setVolume(this.volume);
-    const startSeconds = startAt > 1 ? startAt : 0;
-    this.#trusted = startSeconds;
-    player.loadVideoById({ videoId: entry.videoId, startSeconds });
-    this.#clock?.sample();
+
+    // Start the index's video at once, unless tonight's fix says to play
+    // another; the play file, with the offset, backups and lyrics id,
+    // arrives alongside.
+    const startSeconds = (options.startAt ?? 0) > 1 ? options.startAt! : 0;
+    const early = !fix || (fix.videoId === null && !fix.unplayable.includes(entry.videoId));
+    if (early) {
+      this.#load(entry.videoId, startSeconds);
+    } else {
+      this.#songStarted = false;
+      this.started = false;
+      this.adPlaying = false;
+      this.videoDuration = 0;
+      this.#trusted = startSeconds;
+    }
 
     let play: PlayFile;
     try {
@@ -142,10 +160,19 @@ export class Playback {
     }
     if (token !== this.#token) return;
 
-    if (play.videoId !== entry.videoId) player.loadVideoById({ videoId: play.videoId, startSeconds });
     this.song = { entry, play };
-    this.offset = play.offset;
+    this.offset = fix?.offset ?? play.offset;
+    this.videos = videoChoices(play.videoId, play.altVideoIds, fix);
     void this.#loadLyrics(play, token);
+
+    if (this.videos.length === 0) {
+      this.show('No working video for this song, skipping');
+      this.onFix(play.id, { broken: true });
+      this.#end('unplayable');
+      return;
+    }
+    if (this.#loaded !== this.videos[0]) this.#load(this.videos[0]!, startSeconds);
+    else if (this.#earlyError !== null) this.#onError(this.#earlyError);
   }
 
   toggle(): void {
@@ -164,11 +191,44 @@ export class Playback {
     this.#end('skipped');
   }
 
-  /** Moves the lyrics later (+) or earlier (−) for this song. */
+  /** Moves the lyrics later (+) or earlier (−) for this song, and keeps it as tonight's fix. */
   nudge(seconds: number): void {
-    if (!this.song) return;
+    const song = this.song;
+    if (!song) return;
     this.offset = round1(this.offset + seconds);
     this.show(`Lyrics ${this.offset > 0 ? '+' : ''}${this.offset.toFixed(1)} s`);
+    this.onFix(song.play.id, { offset: this.offset === song.play.offset ? null : this.offset });
+  }
+
+  /** Puts the song file's own offset back. */
+  resetOffset(): void {
+    if (this.song) this.offset = this.song.play.offset;
+  }
+
+  /** Switches to the next video that can be tried for this song, at the same point. */
+  switchVideo(): void {
+    const song = this.song;
+    if (!song) return;
+    if (this.videos.length < 2) {
+      this.show('No backup video for this song');
+      return;
+    }
+    const at = this.videos.indexOf(this.#loaded ?? '');
+    const next = this.videos[(at + 1) % this.videos.length]!;
+    this.#load(next, this.videoTime());
+    this.onFix(song.play.id, { videoId: next === song.play.videoId ? null : next });
+    this.show(next === song.play.videoId ? 'Back to the main video' : 'Switched to a backup video');
+  }
+
+  /** Plays the song again from the start. */
+  restart(): void {
+    if (!this.song || !this.#player) return;
+    this.#ending = false;
+    this.#player.seekTo(0, true);
+    this.#player.playVideo();
+    this.#setVolume(this.volume);
+    this.#clock?.sample();
+    this.show('Restarted');
   }
 
   setVolume(volume: number, announce = true): void {
@@ -205,6 +265,7 @@ export class Playback {
           expected: play.lrcCheck,
           fetched: lyrics.check,
         });
+        this.onFix(play.id, { lyricsChanged: { expected: play.lrcCheck, fetched: lyrics.check } });
       }
     } catch (error) {
       if (token !== this.#token) return;
@@ -260,14 +321,45 @@ export class Playback {
   }
 
   #onError(code: number): void {
-    console.warn(`[kara2] player error ${code}`, this.song?.play.videoId);
-    if (!this.song) return;
-    if (isUnplayable(code)) {
-      this.show('Video unavailable, skipping');
-      this.#end('unplayable');
-    } else {
-      this.show(`The video stopped (error ${code})`);
+    console.warn(`[kara2] player error ${code}`, this.#loaded);
+    const song = this.song;
+    if (!song) {
+      // Before the play file arrives: deal with it once it does.
+      if (this.picked) this.#earlyError = code;
+      return;
     }
+    this.#earlyError = null;
+    if (!isUnplayable(code)) {
+      this.show(`The video stopped (error ${code})`);
+      return;
+    }
+
+    // This video won't play: note it, and try the next one at the same point.
+    const failed = this.#loaded;
+    if (failed) this.onFix(song.play.id, { unplayable: failed });
+    this.videos = this.videos.filter((v) => v !== failed);
+    const next = this.videos[0];
+    if (next) {
+      this.show('Video unavailable, trying a backup');
+      this.#load(next, this.#trusted);
+    } else {
+      this.show('No working video for this song, skipping');
+      this.onFix(song.play.id, { broken: true });
+      this.#end('unplayable');
+    }
+  }
+
+  /** Loads a video into the player; the lyrics wait until it's playing. */
+  #load(videoId: string, startSeconds: number): void {
+    this.#loaded = videoId;
+    this.videoId = videoId;
+    this.#songStarted = false;
+    this.started = false;
+    this.adPlaying = false;
+    this.videoDuration = 0;
+    this.#trusted = startSeconds > 1 ? startSeconds : 0;
+    this.#player?.loadVideoById({ videoId, startSeconds: this.#trusted });
+    this.#clock?.sample();
   }
 
   #end(reason: EndReason): void {
@@ -284,6 +376,9 @@ export class Playback {
     this.paused = false;
     this.adPlaying = false;
     this.started = false;
+    this.videoId = null;
+    this.videos = [];
+    this.#loaded = null;
     this.onEnded(song, reason);
   }
 

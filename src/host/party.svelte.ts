@@ -7,6 +7,7 @@
  */
 import { del, get, set } from 'idb-keyval';
 import { loadPlayFile } from '../shared/catalog.ts';
+import { applyChange, bundleFileName, isEmptyFix, makeBundle, type FixChange, type SongFix } from '../shared/fixes.ts';
 import {
   DEFAULT_SETTINGS,
   HOST_DEVICE,
@@ -58,6 +59,8 @@ export class Party {
   resume = $state<{ entry: QueueEntry; position: number } | null>(null);
   /** The songbook, by id. */
   songs = $state.raw(new Map<string, IndexEntry>());
+  /** Tonight's emergency fixes, newest first. */
+  fixes = $state<SongFix[]>([]);
 
   #playback: Playback;
   #begun = false;
@@ -69,6 +72,7 @@ export class Party {
   constructor(playback: Playback) {
     this.#playback = playback;
     playback.onEnded = (_song, reason) => this.#ended(reason);
+    playback.onFix = (songId, change) => this.#fix(songId, change);
   }
 
   // ------------------------------------------------------------ reading
@@ -101,6 +105,7 @@ export class Party {
     this.history = saved.history;
     this.settings = saved.settings;
     this.held = saved.held;
+    this.fixes = saved.fixes;
     this.version = saved.version;
     if (saved.current && known(saved.current.entry)) {
       this.resume = { entry: saved.current.entry, position: saved.current.position };
@@ -125,7 +130,7 @@ export class Party {
     else if (!this.held) this.startNext();
   }
 
-  /** Clears the queue, tonight's history and any song playing. Settings stay. */
+  /** Clears the queue, tonight's history and any song playing. Settings and tonight's fixes stay. */
   newParty(): void {
     this.#resetting = true;
     this.#playback.stop();
@@ -210,6 +215,46 @@ export class Party {
     }
   }
 
+  // ------------------------------------------------------------ fixes
+
+  fixFor(songId: string | undefined): SongFix | undefined {
+    return songId ? this.fixes.find((f) => f.songId === songId) : undefined;
+  }
+
+  /** Forgets tonight's fix for a song; the song file's own values apply again. */
+  resetFix(songId: string): void {
+    this.fixes = this.fixes.filter((f) => f.songId !== songId);
+    if (this.current?.entry.songId === songId) this.#playback.resetOffset();
+    this.#changed();
+  }
+
+  clearFixes(): void {
+    this.fixes = [];
+    this.#playback.resetOffset();
+    this.#changed();
+  }
+
+  /** Saves tonight's fixes as one file for the workbench. */
+  downloadFixes(): void {
+    const bundle = makeBundle($state.snapshot(this.fixes));
+    const blob = new Blob([JSON.stringify(bundle, null, 2) + '\n'], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = bundleFileName();
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  #fix(songId: string, change: FixChange): void {
+    const others = this.fixes.filter((f) => f.songId !== songId);
+    const fix = applyChange(this.fixFor(songId), songId, change);
+    this.fixes = isEmptyFix(fix) ? others : [fix, ...others];
+    this.#changed();
+  }
+
   setGap(gap: GapSeconds): void {
     this.settings = { ...this.settings, gap };
     this.#changed();
@@ -233,7 +278,7 @@ export class Party {
       return;
     }
     if (this.queue[0]) prefetchSong(this.queue[0].songId);
-    this.#playback.play(song, position).catch((error: Error) => {
+    this.#playback.play(song, { startAt: position, fix: $state.snapshot(this.fixFor(song.id)) }).catch((error: Error) => {
       this.#playback.show(`Couldn't play ${song.title}: ${error.message}`);
       if (this.current?.entry.uid === entry.uid) this.#ended('unplayable');
     });
@@ -303,6 +348,7 @@ export class Party {
       history: $state.snapshot(this.history),
       settings: $state.snapshot(this.settings),
       held: this.held,
+      fixes: $state.snapshot(this.fixes),
       savedAt: Date.now(),
     };
     set(KEY, saved).catch((error) => console.warn('[kara2] could not save the night', error));

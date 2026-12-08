@@ -38,6 +38,7 @@ test('saved state round-trips and rejects junk', () => {
     savedAt: 5,
   };
   assert.ok(SavedParty.safeParse(saved).success);
+  assert.deepEqual(SavedParty.parse(saved).fixes, []); // saved before fixes existed
   assert.ok(!SavedParty.safeParse({ ...saved, settings: { gap: 7, volume: 100 } }).success);
   assert.ok(!SavedParty.safeParse({ ...saved, queue: [{ songId: 'Bad Id' }] }).success);
 });

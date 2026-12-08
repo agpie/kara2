@@ -11,7 +11,7 @@
   import type { Party } from './party.svelte.ts';
   import type { Playback } from './playback.svelte.ts';
 
-  type Tab = 'songs' | 'queue' | 'settings';
+  type Tab = 'songs' | 'queue' | 'fixes' | 'settings';
 
   interface Props {
     party: Party;
@@ -41,6 +41,27 @@
     return counts;
   });
   const length = $derived(playback.stopAt() ?? party.playing?.length ?? 0);
+  const currentFix = $derived(party.fixFor(party.playing?.id));
+  const brokenCount = $derived(party.fixes.filter((f) => f.broken).length);
+  const videoLabel = $derived.by(() => {
+    const main = playback.song?.play.videoId;
+    if (!playback.videoId) return '';
+    if (playback.videoId === main) return 'Main video';
+    const alts = playback.song?.play.altVideoIds ?? [];
+    const n = alts.indexOf(playback.videoId);
+    return n >= 0 ? `Backup video ${n + 1}` : 'Backup video';
+  });
+
+  /** What a fix changed, in a few words each. */
+  function describe(fix: (typeof party.fixes)[number]): string[] {
+    const out: string[] = [];
+    if (fix.offset !== null) out.push(`Lyrics offset ${fix.offset > 0 ? '+' : ''}${fix.offset.toFixed(1)} s`);
+    if (fix.videoId !== null) out.push('Plays a backup video');
+    if (fix.unplayable.length) out.push(`${fix.unplayable.length} video${fix.unplayable.length > 1 ? 's' : ''} wouldn't play`);
+    if (fix.broken) out.push('No video would play: skipped');
+    if (fix.lyricsChanged) out.push('LRCLIB lyrics have changed');
+    return out;
+  }
 
   onMount(() => {
     const timer = setInterval(() => (now = playback.videoTime()), 250);
@@ -130,6 +151,9 @@
   <nav class="tabs" aria-label="Drawer sections">
     <button class:on={tab === 'songs'} onclick={() => (tab = 'songs')}>Songs</button>
     <button class:on={tab === 'queue'} onclick={() => (tab = 'queue')}>Queue <span class="count">{party.queue.length}</span></button>
+    <button class:on={tab === 'fixes'} onclick={() => (tab = 'fixes')}>
+      Fixes {#if party.fixes.length}<span class="count" class:warn={brokenCount > 0}>{party.fixes.length}</span>{/if}
+    </button>
     <button class:on={tab === 'settings'} onclick={() => (tab = 'settings')}>Settings</button>
   </nav>
 
@@ -224,6 +248,65 @@
           </div>
         {/if}
       </div>
+    {:else if tab === 'fixes'}
+      <div class="list settings">
+        {#if party.playing}
+          <div class="fix-now">
+            <div class="s-label">This song · {party.playing.title}</div>
+
+            <div class="setting">
+              <div class="s-label">Lyrics timing <span class="muted">(+ = lyrics later)</span></div>
+              <div class="seg">
+                <button onclick={() => playback.nudge(-0.5)}>−0.5</button>
+                <button onclick={() => playback.nudge(-0.1)}>−0.1 <kbd>[</kbd></button>
+                <span class="offset">{playback.offset > 0 ? '+' : ''}{playback.offset.toFixed(1)} s</span>
+                <button onclick={() => playback.nudge(0.1)}>+0.1 <kbd>]</kbd></button>
+                <button onclick={() => playback.nudge(0.5)}>+0.5</button>
+              </div>
+            </div>
+
+            <div class="setting">
+              <div class="s-label">Video · {videoLabel}{playback.videos.length > 1 ? ` (${playback.videos.length} to try)` : ''}</div>
+              <div class="row">
+                <button disabled={playback.videos.length < 2} onclick={() => playback.switchVideo()}>Try another video</button>
+                <button onclick={() => playback.restart()}>Restart song</button>
+                <button onclick={() => party.skip()}>Skip <kbd>N</kbd></button>
+              </div>
+            </div>
+
+            {#if playback.lyricsChanged}
+              <p class="flag">LRCLIB's lyrics for this song have changed since it was added. It's flagged for checking in the workbench.</p>
+            {/if}
+            {#if currentFix}
+              <button class="ghost small" onclick={() => party.resetFix(currentFix.songId)}>Undo tonight's fix for this song</button>
+            {/if}
+          </div>
+        {/if}
+
+        <div class="setting">
+          <div class="s-label">Tonight's fixes · {party.fixes.length}</div>
+          {#if party.fixes.length === 0}
+            <p class="muted small">None yet. Timing nudges, backup videos and videos that won't play are listed here, kept for the rest of the night, and can be downloaded for the workbench.</p>
+          {:else}
+            <ul class="fixes">
+              {#each party.fixes as fix (fix.songId)}
+                {@const song = party.song(fix.songId)}
+                <li class:broken={fix.broken}>
+                  <div class="f-text">
+                    <span class="s-title">{song?.title ?? fix.songId}</span>
+                    <span class="s-artist">{describe(fix).join(' · ')}</span>
+                  </div>
+                  <button class="icon sm" onclick={() => party.resetFix(fix.songId)} title="Undo this fix">↺</button>
+                </li>
+              {/each}
+            </ul>
+            <div class="row">
+              <button class="primary" onclick={() => party.downloadFixes()}>Download fixes</button>
+              <button class="ghost danger" onclick={() => party.clearFixes()}>Clear all</button>
+            </div>
+          {/if}
+        </div>
+      </div>
     {:else}
       <div class="list settings">
         <div class="setting">
@@ -234,19 +317,6 @@
             {/each}
           </div>
         </div>
-
-        {#if party.playing}
-          <div class="setting">
-            <div class="s-label">Lyrics timing for this song</div>
-            <div class="seg">
-              <button onclick={() => playback.nudge(-0.5)}>−0.5</button>
-              <button onclick={() => playback.nudge(-0.1)}>−0.1 <kbd>[</kbd></button>
-              <span class="offset">{playback.offset > 0 ? '+' : ''}{playback.offset.toFixed(1)} s</span>
-              <button onclick={() => playback.nudge(0.1)}>+0.1 <kbd>]</kbd></button>
-              <button onclick={() => playback.nudge(0.5)}>+0.5</button>
-            </div>
-          </div>
-        {/if}
 
         <div class="setting row">
           <button class="ghost" onclick={onFullscreen}>Full screen <kbd>F</kbd></button>
@@ -696,6 +766,63 @@
     padding: 0 0.4em;
     font-variant-numeric: tabular-nums;
     font-weight: 700;
+  }
+  .muted {
+    color: #8a8aa0;
+  }
+  .small {
+    font-size: 0.85em;
+  }
+  .count.warn {
+    background: #a33;
+    color: #fff;
+  }
+  .fix-now {
+    display: grid;
+    gap: 0.8em;
+    padding: 0.8em;
+    border-radius: 0.6em;
+    background: #1b1b2b;
+  }
+  .flag {
+    margin: 0;
+    padding: 0.5em 0.7em;
+    border-radius: 0.4em;
+    background: rgba(255, 204, 26, 0.12);
+    color: #ffd95a;
+    font-size: 0.88em;
+  }
+  .fixes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.25em;
+  }
+  .fixes li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.6em;
+    align-items: center;
+    padding: 0.4em 0.5em;
+    border-radius: 0.45em;
+    background: #17172a;
+  }
+  .fixes li.broken {
+    box-shadow: inset 0.2em 0 0 #e05555;
+  }
+  .f-text {
+    display: grid;
+    min-width: 0;
+  }
+  .primary {
+    background: #ffcc1a;
+    border-color: #ffcc1a;
+    color: #111;
+    font-weight: 700;
+  }
+  .primary:hover:not(:disabled) {
+    background: #ffd84d;
   }
   .keys {
     margin: 0;

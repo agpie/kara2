@@ -5,6 +5,7 @@
  * back a song they added.
  */
 import { z } from 'zod';
+import { SongFix } from './fixes.ts';
 import { SongId } from './schema.ts';
 
 export const GAP_CHOICES = [0, 5, 10, 20, 30] as const;
@@ -49,6 +50,8 @@ export const SavedParty = z.strictObject({
   settings: Settings,
   /** The host pressed Stop: don't start the next song on its own. */
   held: z.boolean(),
+  /** Tonight's emergency fixes, one per song. */
+  fixes: z.array(SongFix).default([]),
   savedAt: z.number(),
 });
 export type SavedParty = z.infer<typeof SavedParty>;
