@@ -5,10 +5,10 @@
   "videoId": "QYh6mYIJG2Y",
   "altVideoIds": [],
   "lrcId": 36854307,
-  "lrcCheck": null,
+  "lrcCheck": { "lines": 50, "hash": "cf595a959d9df4fe" },
   "offset": 0.2,
   "end": null,
-  "duration": null,
+  "duration": 173,
   "parts": null,
   "lineParts": null,
   "added": "2026-12-08"

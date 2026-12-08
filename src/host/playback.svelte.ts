@@ -28,6 +28,9 @@ export class Playback {
   song = $state<NowPlaying | null>(null);
   playing = $state(false);
   buffering = $state(false);
+  paused = $state(false);
+  /** A YouTube ad is playing before (or inside) the song; the lyrics wait. */
+  adPlaying = $state(false);
   lyrics = $state<SongLyrics | null>(null);
   lyricsStatus = $state<LyricsStatus>('loading');
   /** The fetched lyrics don't match the song file's fingerprint (LRCLIB record edited). */
@@ -50,6 +53,8 @@ export class Playback {
   #token = 0; // bumps with every new song, so late answers for an old song are ignored
   #ending = false;
   #applied = -1; // the volume last sent to the player
+  #songStarted = false; // the song itself (not an ad) has played
+  #trusted = 0; // the last video time read while the song itself was on
 
   /** Creates the YouTube player inside `element`. Call once, after the Start click. */
   async attach(element: HTMLElement): Promise<void> {
@@ -58,11 +63,17 @@ export class Playback {
       onError: (code) => this.#onError(code),
     });
     this.#player = player;
-    this.#clock = createClock(() => ({
-      time: player.getCurrentTime() || 0,
-      playing: player.getPlayerState() === PlayerState.PLAYING,
-      rate: player.getPlaybackRate() || 1,
-    }));
+    // During an ad the player reports state UNSTARTED while getCurrentTime()
+    // runs with the ad, so the song's time is only trusted once the song
+    // itself has started, and is held still while an ad plays.
+    this.#clock = createClock(() => {
+      const state = player.getPlayerState();
+      if (!this.#songStarted || state === PlayerState.UNSTARTED) {
+        return { time: this.#trusted, playing: false, rate: 1 };
+      }
+      this.#trusted = player.getCurrentTime() || 0;
+      return { time: this.#trusted, playing: state === PlayerState.PLAYING, rate: player.getPlaybackRate() || 1 };
+    });
     this.#sampler = setInterval(() => this.#tick(), SAMPLE_MS);
   }
 
@@ -101,6 +112,10 @@ export class Playback {
     this.lyricsStatus = 'loading';
     this.lyricsChanged = false;
     this.videoDuration = 0;
+    this.adPlaying = false;
+    this.paused = false;
+    this.#songStarted = false;
+    this.#trusted = 0;
     this.#ending = false;
     this.#setVolume(this.volume);
     this.#player.loadVideoById({ videoId: play.videoId });
@@ -181,6 +196,10 @@ export class Playback {
     this.#clock.sample();
     if (!this.song || this.#ending) return;
 
+    const state = player.getPlayerState();
+    const ad = state === PlayerState.UNSTARTED && (player.getCurrentTime() || 0) > 0.3;
+    if (ad !== this.adPlaying) this.adPlaying = ad;
+
     const stopAt = this.stopAt();
     if (stopAt === null) return;
     const left = stopAt - this.videoTime();
@@ -196,6 +215,11 @@ export class Playback {
   #onState(state: number): void {
     this.playing = state === PlayerState.PLAYING;
     this.buffering = state === PlayerState.BUFFERING;
+    this.paused = state === PlayerState.PAUSED;
+    if (this.playing) {
+      this.#songStarted = true;
+      this.adPlaying = false;
+    }
     if (this.playing && this.#player) {
       const duration = this.#player.getDuration();
       if (duration > 0) this.videoDuration = duration;
@@ -225,6 +249,8 @@ export class Playback {
     this.song = null;
     this.lyrics = null;
     this.playing = false;
+    this.paused = false;
+    this.adPlaying = false;
     this.onEnded(song, reason);
   }
 

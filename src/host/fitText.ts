@@ -9,7 +9,7 @@ export function fitText(node: HTMLElement, _text?: string) {
     const width = node.scrollWidth;
     if (room > 0 && width > room) {
       const size = parseFloat(getComputedStyle(node).fontSize);
-      node.style.fontSize = `${Math.floor(((size * room) / width) * 0.97)}px`;
+      node.style.fontSize = `${Math.floor(((size * room) / width) * 0.94)}px`;
     }
   };
 

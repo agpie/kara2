@@ -5,10 +5,10 @@
   "videoId": "tD4HCZe-tew",
   "altVideoIds": [],
   "lrcId": 35045222,
-  "lrcCheck": null,
+  "lrcCheck": { "lines": 65, "hash": "bb7e59a7bae5b833" },
   "offset": 1.5,
   "end": null,
-  "duration": null,
+  "duration": 201,
   "parts": null,
   "lineParts": null,
   "added": "2026-12-08"

@@ -73,6 +73,8 @@
           </span>
         {:else if frame.kind === 'instrumental'}
           <span class="marker">♪ instrumental</span>
+        {:else if playback.adPlaying}
+          <span class="marker quiet">Ad playing · the song starts after it</span>
         {:else if playback.lyricsStatus === 'loading' && !playback.lyrics}
           <span class="marker quiet">Loading lyrics…</span>
         {/if}
@@ -85,7 +87,7 @@
       </div>
     </div>
 
-    {#if !playback.playing && !playback.buffering && videoTime > 0}
+    {#if playback.paused}
       <div class="paused">Paused</div>
     {/if}
   {/if}
@@ -98,6 +100,7 @@
     <pre class="debug">{JSON.stringify(
         {
           song: playback.song?.entry.id ?? null,
+          ad: playback.adPlaying,
           video: videoTime.toFixed(2),
           lyric: (videoTime - playback.offset).toFixed(2),
           offset: playback.offset,
