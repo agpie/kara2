@@ -1,0 +1,8 @@
+node_modules/
+dist/
+
+# Written by scripts/build-catalog.ts on every build; never commit.
+public/data/
+
+*.log
+.DS_Store

@@ -1,0 +1,94 @@
+<script lang="ts">
+  // Milestone 1 placeholder: proves the site deploys and the songbook loads.
+  // The host, phone and workbench screens arrive in milestones 2–4.
+  import { loadIndex } from './shared/catalog.ts';
+  import { createRouter } from './shared/route.svelte.ts';
+
+  const router = createRouter();
+  const index = loadIndex();
+
+  const minutes = (s: number | null) =>
+    s === null ? '–:––' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+</script>
+
+<main>
+  <h1>kara2</h1>
+
+  {#if router.current.name === 'host'}
+    <p class="muted">The host screen arrives in milestone 2.</p>
+  {:else if router.current.name === 'join'}
+    <p class="muted">Joining room {router.current.code} arrives in milestone 3.</p>
+  {:else if router.current.name === 'workbench'}
+    <p class="muted">The workbench arrives in milestone 4.</p>
+  {/if}
+
+  {#await index}
+    <p class="muted">Loading the songbook…</p>
+  {:then { songs, count, built }}
+    <p>{count} {count === 1 ? 'song' : 'songs'} in the songbook · built {new Date(built).toLocaleString()}</p>
+    <ul>
+      {#each songs as song (song.id)}
+        <li>
+          <img src="https://i.ytimg.com/vi/{song.videoId}/mqdefault.jpg" alt="" loading="lazy" />
+          <span class="title">{song.title}</span>
+          <span class="muted">{song.artist}</span>
+          {#if song.parts >= 2}<span class="badge">Duet</span>{/if}
+          <span class="muted length">{minutes(song.length)}</span>
+        </li>
+      {/each}
+    </ul>
+  {:catch error}
+    <p class="error">Couldn't load the songbook: {error.message}</p>
+  {/await}
+</main>
+
+<style>
+  main {
+    max-width: 40rem;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 5rem 1fr auto auto;
+    grid-template-rows: auto auto;
+    column-gap: 0.75rem;
+    align-items: center;
+  }
+  img {
+    grid-row: span 2;
+    width: 5rem;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 0.25rem;
+    background: #222;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .muted {
+    color: #9a9ab0;
+  }
+  .length {
+    grid-column: 4;
+    grid-row: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .badge {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 0.75rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 1rem;
+    background: #5b3cc4;
+  }
+  .error {
+    color: #ff7a7a;
+  }
+</style>
