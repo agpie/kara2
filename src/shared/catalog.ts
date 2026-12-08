@@ -18,6 +18,15 @@ export async function loadIndex(): Promise<CatalogIndex> {
   return CatalogIndex.parse(await getJson('data/index.json', 'no-cache'));
 }
 
-export async function loadPlayFile(songId: string): Promise<PlayFile> {
-  return PlayFile.parse(await getJson(`data/songs/${encodeURIComponent(songId)}.json`));
+const playFiles = new Map<string, Promise<PlayFile>>();
+
+/** A song's play file, fetched once per page load; a failed fetch is forgotten so it can be retried. */
+export function loadPlayFile(songId: string): Promise<PlayFile> {
+  let pending = playFiles.get(songId);
+  if (!pending) {
+    pending = getJson(`data/songs/${encodeURIComponent(songId)}.json`).then((json) => PlayFile.parse(json));
+    playFiles.set(songId, pending);
+    pending.catch(() => playFiles.delete(songId));
+  }
+  return pending;
 }

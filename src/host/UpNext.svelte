@@ -1,0 +1,159 @@
+<script lang="ts">
+  // Between songs: a full-screen "Up next" card with the gap counting down.
+  // Also the screen when nothing is playing: stopped, or the queue is empty.
+  // The join QR code joins this card in milestone 3.
+  import { onMount } from 'svelte';
+  import type { Party } from './party.svelte.ts';
+
+  interface Props {
+    party: Party;
+  }
+  let { party }: Props = $props();
+
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 200);
+    return () => clearInterval(timer);
+  });
+
+  const next = $derived(party.next);
+  const secondsLeft = $derived(Math.max(0, Math.ceil((party.gapEndsAt - now) / 1000)));
+  const fraction = $derived(
+    party.settings.gap > 0 ? Math.min(1, Math.max(0, (party.gapEndsAt - now) / (party.settings.gap * 1000))) : 0,
+  );
+  const later = $derived(party.queue.slice(1, 4).map((e) => party.song(e.songId)).filter((s) => s !== undefined));
+</script>
+
+<div class="card">
+  {#if next}
+    <div class="bg" style:background-image="url(https://i.ytimg.com/vi/{next.videoId}/hqdefault.jpg)"></div>
+  {/if}
+
+  <div class="content">
+    {#if next}
+      <div class="label">Up next</div>
+      <div class="title">{next.title}</div>
+      <div class="artist">{next.artist}</div>
+      {#if next.parts >= 2}<div class="duet">Duet</div>{/if}
+
+      {#if party.phase === 'gap'}
+        <div class="countdown" style:--f={fraction}>
+          <span>{secondsLeft}</span>
+        </div>
+        <div class="hint"><kbd>Space</kbd> start now · <kbd>S</kbd> hold</div>
+      {:else}
+        <div class="hint big"><kbd>Space</kbd> to play</div>
+      {/if}
+
+      {#if later.length}
+        <div class="later">
+          Then: {#each later as song, i (i)}{i > 0 ? ' · ' : ''}{song.title}{/each}{party.queue.length > 4
+            ? ` · +${party.queue.length - 4} more`
+            : ''}
+        </div>
+      {/if}
+    {:else}
+      <div class="label">Nothing queued</div>
+      <div class="title small">Pick a song to get started</div>
+      <div class="hint big"><kbd>Esc</kbd> songs · <kbd>/</kbd> search</div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .card {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 50% 40%, #1d1636, #07070c 70%);
+    overflow: hidden;
+  }
+  .bg {
+    position: absolute;
+    inset: -5%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(40px) brightness(0.3) saturate(1.3);
+    transform: scale(1.1);
+  }
+  .content {
+    position: relative;
+    text-align: center;
+    padding: 0 6vw;
+    display: grid;
+    justify-items: center;
+  }
+  .label {
+    font-size: clamp(0.9rem, 1.6vw, 1.4rem);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #ffcc1a;
+  }
+  .title {
+    margin-top: 1vh;
+    font-size: clamp(2.6rem, 7vw, 8rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+  .title.small {
+    font-size: clamp(2rem, 4.5vw, 5rem);
+  }
+  .artist {
+    margin-top: 1.5vh;
+    font-size: clamp(1.3rem, 3vw, 3rem);
+    color: #d0d0dc;
+  }
+  .duet {
+    margin-top: 2vh;
+    padding: 0.2rem 0.8rem;
+    border-radius: 1rem;
+    background: #5b3cc4;
+    font-weight: 700;
+  }
+  .countdown {
+    --size: clamp(5rem, 11vw, 10rem);
+    margin-top: 4vh;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: conic-gradient(#ffcc1a calc(var(--f) * 360deg), rgba(255, 255, 255, 0.12) 0);
+  }
+  .countdown span {
+    display: grid;
+    place-items: center;
+    width: calc(var(--size) - 0.9rem);
+    height: calc(var(--size) - 0.9rem);
+    border-radius: 50%;
+    background: #0d0b18;
+    font-size: calc(var(--size) * 0.42);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .hint {
+    margin-top: 2.5vh;
+    color: #9a9ab0;
+    font-size: 1rem;
+  }
+  .hint.big {
+    margin-top: 5vh;
+    font-size: 1.3rem;
+  }
+  .later {
+    margin-top: 5vh;
+    max-width: 70vw;
+    color: #8a8aa0;
+    font-size: 1.1rem;
+  }
+  kbd {
+    font: inherit;
+    padding: 0.05rem 0.45rem;
+    border-radius: 0.3rem;
+    border: 1px solid #55556e;
+    background: rgba(255, 255, 255, 0.06);
+    color: #e0e0ea;
+  }
+</style>

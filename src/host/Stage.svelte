@@ -7,12 +7,15 @@
   import { Fitter } from './fitText.ts';
   import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
+  import type { IndexEntry } from '../shared/schema.ts';
 
   interface Props {
     playback: Playback;
+    /** The next song in the queue, for the corner card. */
+    next?: IndexEntry;
     debug?: boolean;
   }
-  let { playback, debug = false }: Props = $props();
+  let { playback, next, debug = false }: Props = $props();
 
   const NONE: Frame = { kind: 'none', index: -1, progress: 0, dots: 0, next: -1 };
 
@@ -145,6 +148,14 @@
         {/if}
       </div>
     </div>
+
+    {#if next && playback.started && !showTitle}
+      <div class="next-card">
+        <div class="next-label">Next</div>
+        <div class="next-title">{next.title}</div>
+        <div class="next-artist">{next.artist}</div>
+      </div>
+    {/if}
 
     {#if playback.paused}
       <div class="paused">Paused</div>
@@ -408,10 +419,41 @@
     background: var(--sweep);
   }
 
+  .next-card {
+    position: absolute;
+    top: 3vh;
+    right: 2.5vw;
+    max-width: 22vw;
+    padding: 0.6rem 0.9rem;
+    border-radius: 0.5rem;
+    background: rgba(0, 0, 0, 0.55);
+    border-left: 0.25rem solid var(--sweep);
+    font-size: clamp(0.8rem, 1.1vw, 1.1rem);
+  }
+  .next-label {
+    font-size: 0.75em;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--sweep);
+  }
+  .next-title {
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .next-artist {
+    color: #c0c0d0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .paused {
     position: absolute;
-    top: 6vh;
-    right: 5vw;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     padding: 0.5rem 1rem;
     font-size: 1.4rem;
     font-weight: 700;

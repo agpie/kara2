@@ -10,7 +10,7 @@ import { NoSyncedLyrics, getLyrics, matchesCheck, type SongLyrics } from './lyri
 import { PlayerState, createPlayer, isUnplayable, type YTPlayer } from './youtube.ts';
 
 export type LyricsStatus = 'loading' | 'ready' | 'missing' | 'retrying';
-export type EndReason = 'finished' | 'stopped' | 'unplayable';
+export type EndReason = 'finished' | 'skipped' | 'stopped' | 'unplayable';
 
 export interface NowPlaying {
   entry: IndexEntry;
@@ -102,7 +102,8 @@ export class Playback {
     return this.videoDuration > 0 ? this.videoDuration : null;
   }
 
-  async play(entry: IndexEntry): Promise<void> {
+  /** Plays a song from the start, or from `startAt` seconds (picking up after a reload). */
+  async play(entry: IndexEntry, startAt = 0): Promise<void> {
     const player = this.#player;
     if (!player) throw new Error('The player is not ready yet');
     const token = ++this.#token;
@@ -124,7 +125,9 @@ export class Playback {
     // Start the video at once (the index has its id); the play file, with
     // the offset and lyrics id, arrives alongside.
     this.#setVolume(this.volume);
-    player.loadVideoById({ videoId: entry.videoId });
+    const startSeconds = startAt > 1 ? startAt : 0;
+    this.#trusted = startSeconds;
+    player.loadVideoById({ videoId: entry.videoId, startSeconds });
     this.#clock?.sample();
 
     let play: PlayFile;
@@ -139,7 +142,7 @@ export class Playback {
     }
     if (token !== this.#token) return;
 
-    if (play.videoId !== entry.videoId) player.loadVideoById({ videoId: play.videoId });
+    if (play.videoId !== entry.videoId) player.loadVideoById({ videoId: play.videoId, startSeconds });
     this.song = { entry, play };
     this.offset = play.offset;
     void this.#loadLyrics(play, token);
@@ -151,9 +154,14 @@ export class Playback {
     else this.#player.playVideo();
   }
 
-  /** Stops the song now; the host decides what comes next. */
+  /** Stops the song now and holds: nothing starts until the host says so. */
   stop(): void {
     this.#end('stopped');
+  }
+
+  /** Ends the song now and moves on to the next one. */
+  skip(): void {
+    this.#end('skipped');
   }
 
   /** Moves the lyrics later (+) or earlier (−) for this song. */
@@ -163,10 +171,10 @@ export class Playback {
     this.show(`Lyrics ${this.offset > 0 ? '+' : ''}${this.offset.toFixed(1)} s`);
   }
 
-  setVolume(volume: number): void {
+  setVolume(volume: number, announce = true): void {
     this.volume = Math.max(0, Math.min(100, Math.round(volume)));
     this.#setVolume(this.volume);
-    this.show(`Volume ${this.volume}`);
+    if (announce) this.show(`Volume ${this.volume}`);
   }
 
   show(message: string): void {
