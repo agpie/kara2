@@ -71,18 +71,23 @@
     if (target?.closest('input, textarea, select')) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
+    // Match the character, not the key position, so the shortcuts follow
+    // the keyboard layout ([ is somewhere else on some layouts).
     const step = event.shiftKey ? 0.5 : 0.1;
-    switch (event.code) {
-      case 'Space':
+    switch (event.key) {
+      case ' ':
         playback.toggle();
         break;
-      case 'KeyS':
+      case 's':
+      case 'S':
         playback.stop();
         break;
-      case 'BracketLeft':
+      case '[':
+      case '{':
         playback.nudge(-step);
         break;
-      case 'BracketRight':
+      case ']':
+      case '}':
         playback.nudge(step);
         break;
       case 'ArrowUp':
@@ -91,13 +96,15 @@
       case 'ArrowDown':
         playback.setVolume(playback.volume - 10);
         break;
-      case 'KeyF':
+      case 'f':
+      case 'F':
         toggleFullscreen();
         break;
-      case 'KeyD':
+      case 'd':
+      case 'D':
         debug = !debug;
         break;
-      case 'Slash':
+      case '/':
         drawerOpen = true;
         requestAnimationFrame(() => picker?.focusSearch());
         break;
