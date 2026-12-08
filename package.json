@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "idb-keyval": "~6.3.0",
+    "minisearch": "~7.2.0",
     "zod": "~4.6.7"
   },
   "devDependencies": {

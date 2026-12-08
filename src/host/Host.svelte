@@ -1,12 +1,12 @@
 <script lang="ts">
-  // #/host — the laptop. Milestone 2 so far: Start, the stage, the queue
-  // with the gap between songs, and the night saved across reloads. The
-  // real control drawer and the fixes panel come in slices 3–4.
+  // #/host — the laptop: Start, the stage, the queue with the gap between
+  // songs, the control drawer, and the night saved across reloads. The
+  // fixes panel comes in slice 4.
   import { onMount } from 'svelte';
   import { loadIndex } from '../shared/catalog.ts';
   import { lrcFacts } from './lyricsStore.ts';
   import { Party } from './party.svelte.ts';
-  import Picker from './Picker.svelte';
+  import ControlDrawer from './ControlDrawer.svelte';
   import { Playback } from './playback.svelte.ts';
   import Stage from './Stage.svelte';
   import UpNext from './UpNext.svelte';
@@ -19,7 +19,23 @@
   let started = $state(false);
   let drawerOpen = $state(false);
   let debug = $state(false);
-  let picker = $state<ReturnType<typeof Picker>>();
+  let drawer = $state<ReturnType<typeof ControlDrawer>>();
+  /** The Controls button shows for a moment after the mouse moves. */
+  let mouseAwake = $state(false);
+  let mouseTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function onMouseMove() {
+    if (!started || drawerOpen) return;
+    mouseAwake = true;
+    clearTimeout(mouseTimer);
+    mouseTimer = setTimeout(() => (mouseAwake = false), 2500);
+  }
+
+  function openDrawer(search = false) {
+    drawerOpen = true;
+    mouseAwake = false;
+    if (search) requestAnimationFrame(() => drawer?.focusSearch());
+  }
 
   const resumeSong = $derived(party.resume ? party.song(party.resume.entry.songId) : undefined);
   const showCard = $derived(started && party.phase !== 'playing');
@@ -60,7 +76,7 @@
     void keepAwake();
     whenReady(() => {
       party.begin();
-      if (party.phase === 'idle' && party.queue.length === 0) drawerOpen = true;
+      if (party.phase === 'idle' && party.queue.length === 0) openDrawer();
     });
   }
 
@@ -72,7 +88,8 @@
   function onKey(event: KeyboardEvent) {
     if (!started) return;
     if (event.key === 'Escape') {
-      drawerOpen = !drawerOpen;
+      if (drawerOpen) drawerOpen = false;
+      else openDrawer();
       event.preventDefault();
       return;
     }
@@ -118,8 +135,7 @@
         debug = !debug;
         break;
       case '/':
-        drawerOpen = true;
-        requestAnimationFrame(() => picker?.focusSearch());
+        openDrawer(true);
         break;
       default:
         return;
@@ -130,7 +146,7 @@
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onmousemove={onMouseMove} />
 
 {#if !started}
   <div class="start">
@@ -157,17 +173,58 @@
     {/if}
   </div>
 {:else}
-  <Stage {playback} next={party.next} {debug} />
-  {#if showCard}
-    <UpNext {party} />
-  {/if}
-  {#if drawerOpen}
-    <Picker bind:this={picker} {party} {playback} onClose={() => (drawerOpen = false)} />
-  {/if}
+  <div class="host" class:quiet={!mouseAwake && !drawerOpen}>
+    <Stage {playback} next={party.next} {debug} />
+    {#if showCard}
+      <UpNext {party} />
+    {/if}
+    {#if mouseAwake && !drawerOpen}
+      <button class="controls" onclick={() => openDrawer()}>☰ Controls <kbd>Esc</kbd></button>
+    {/if}
+    {#if drawerOpen}
+      <ControlDrawer
+        bind:this={drawer}
+        {party}
+        {playback}
+        onClose={() => (drawerOpen = false)}
+        onFullscreen={toggleFullscreen}
+        onDebug={() => (debug = !debug)}
+      />
+    {/if}
+  </div>
 {/if}
 
 <style>
+  /* The cursor hides on the stage until the mouse moves. */
+  .host.quiet {
+    cursor: none;
+  }
+  .controls {
+    position: fixed;
+    right: 2vw;
+    bottom: 3vh;
+    z-index: 10;
+    font: inherit;
+    font-size: clamp(13px, min(1.1vw, 2vh), 18px);
+    padding: 0.6em 1.1em;
+    border-radius: 2em;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(10, 10, 18, 0.85);
+    color: #fff;
+    cursor: pointer;
+    animation: appear 0.15s ease-out both;
+  }
+  .controls kbd {
+    font-size: 0.8em;
+    margin-left: 0.3em;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
   .start {
+    font-size: clamp(14px, min(1.3vw, 2.4vh), 20px);
     position: fixed;
     inset: 0;
     display: grid;
@@ -179,14 +236,14 @@
   }
   h1 {
     margin: 0;
-    font-size: clamp(3rem, 10vw, 7rem);
+    font-size: 5em;
     letter-spacing: -0.03em;
   }
   .go {
     font: inherit;
-    font-size: 1.8rem;
+    font-size: 1.7em;
     font-weight: 800;
-    padding: 1rem 3.5rem;
+    padding: 0.55em 1.9em;
     border-radius: 3rem;
     border: 0;
     color: #111;

@@ -255,21 +255,21 @@
     animation: rise 0.5s ease-out both;
   }
   .splash-label {
-    font-size: clamp(0.9rem, 1.6vw, 1.4rem);
+    font-size: clamp(0.8rem, min(1.6vw, 2.6vh), 1.4rem);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--sweep);
   }
   .splash-title {
     margin-top: 1vh;
-    font-size: clamp(2.6rem, 7vw, 8rem);
+    font-size: clamp(2rem, min(7vw, 12vh), 8rem);
     font-weight: 800;
     line-height: 1.05;
     letter-spacing: -0.02em;
   }
   .splash-artist {
     margin-top: 1.5vh;
-    font-size: clamp(1.3rem, 3vw, 3rem);
+    font-size: clamp(1.1rem, min(3vw, 5vh), 3rem);
     color: #d0d0dc;
   }
   .splash-duet {
@@ -310,12 +310,12 @@
     animation: rise 0.6s ease-out both;
   }
   .song-title {
-    font-size: clamp(1.6rem, 3.6vw, 3.6rem);
+    font-size: clamp(1.4rem, min(3.6vw, 6vh), 3.6rem);
     font-weight: 800;
     line-height: 1.1;
   }
   .song-artist {
-    font-size: clamp(1rem, 2vw, 2rem);
+    font-size: clamp(0.9rem, min(2vw, 3.4vh), 2rem);
     color: #d0d0dc;
   }
 
@@ -325,12 +325,12 @@
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 6vh 4vw 6vh;
+    padding: 5vh 4vw 5vh;
     display: grid;
     /* minmax(0, 1fr): the column stays the screen's width however long the
        line, so fitText can see that a long line is too wide. */
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 2.2rem auto auto;
+    grid-template-rows: clamp(1.2rem, 3.5vh, 2.4rem) auto auto;
     justify-items: center;
     gap: 1.2vh;
     background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72) 30%, rgba(0, 0, 0, 0.88));
@@ -349,7 +349,7 @@
     border-radius: 2rem;
     background: rgba(0, 0, 0, 0.7);
     color: #d0d0dc;
-    font-size: 1rem;
+    font-size: clamp(0.8rem, min(1.1vw, 2vh), 1.05rem);
   }
 
   .current,
@@ -361,13 +361,13 @@
   }
   .current {
     min-height: 1.25em;
-    font-size: clamp(2.4rem, 6vw, 7.5rem);
+    font-size: clamp(1.8rem, min(6vw, 10.5vh), 7.5rem);
     font-weight: 800;
     line-height: 1.2;
   }
   .next {
     min-height: 1.25em;
-    font-size: clamp(1.4rem, 3.4vw, 4.2rem);
+    font-size: clamp(1.1rem, min(3.4vw, 6vh), 4.2rem);
     font-weight: 700;
     line-height: 1.2;
     color: rgba(255, 255, 255, 0.55);
@@ -409,8 +409,8 @@
     align-items: center;
   }
   .dot {
-    width: 1.6rem;
-    height: 1.6rem;
+    width: clamp(0.9rem, min(1.6vw, 2.8vh), 1.8rem);
+    height: clamp(0.9rem, min(1.6vw, 2.8vh), 1.8rem);
     border-radius: 50%;
     border: 0.2rem solid var(--sweep);
     transition: background 0.15s;
@@ -428,7 +428,7 @@
     border-radius: 0.5rem;
     background: rgba(0, 0, 0, 0.55);
     border-left: 0.25rem solid var(--sweep);
-    font-size: clamp(0.8rem, 1.1vw, 1.1rem);
+    font-size: clamp(0.75rem, min(1.1vw, 2vh), 1.1rem);
   }
   .next-label {
     font-size: 0.75em;
@@ -455,7 +455,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     padding: 0.5rem 1rem;
-    font-size: 1.4rem;
+    font-size: clamp(1rem, min(1.6vw, 3vh), 1.6rem);
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -471,7 +471,7 @@
     padding: 0.7rem 1.4rem;
     border-radius: 2rem;
     background: rgba(20, 20, 30, 0.92);
-    font-size: 1.2rem;
+    font-size: clamp(0.85rem, min(1.2vw, 2.2vh), 1.2rem);
     animation: fade 0.25s ease-out both;
   }
 

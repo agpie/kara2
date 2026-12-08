@@ -85,24 +85,24 @@
     justify-items: center;
   }
   .label {
-    font-size: clamp(0.9rem, 1.6vw, 1.4rem);
+    font-size: clamp(0.8rem, min(1.6vw, 2.6vh), 1.4rem);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: #ffcc1a;
   }
   .title {
     margin-top: 1vh;
-    font-size: clamp(2.6rem, 7vw, 8rem);
+    font-size: clamp(2rem, min(7vw, 12vh), 8rem);
     font-weight: 800;
     line-height: 1.05;
     letter-spacing: -0.02em;
   }
   .title.small {
-    font-size: clamp(2rem, 4.5vw, 5rem);
+    font-size: clamp(1.6rem, min(4.5vw, 8vh), 5rem);
   }
   .artist {
     margin-top: 1.5vh;
-    font-size: clamp(1.3rem, 3vw, 3rem);
+    font-size: clamp(1.1rem, min(3vw, 5vh), 3rem);
     color: #d0d0dc;
   }
   .duet {
@@ -113,7 +113,7 @@
     font-weight: 700;
   }
   .countdown {
-    --size: clamp(5rem, 11vw, 10rem);
+    --size: clamp(4rem, min(11vw, 18vh), 10rem);
     margin-top: 4vh;
     width: var(--size);
     height: var(--size);
@@ -136,17 +136,17 @@
   .hint {
     margin-top: 2.5vh;
     color: #9a9ab0;
-    font-size: 1rem;
+    font-size: clamp(0.85rem, min(1.2vw, 2.2vh), 1.1rem);
   }
   .hint.big {
     margin-top: 5vh;
-    font-size: 1.3rem;
+    font-size: clamp(1rem, min(1.5vw, 2.8vh), 1.4rem);
   }
   .later {
     margin-top: 5vh;
     max-width: 70vw;
     color: #8a8aa0;
-    font-size: 1.1rem;
+    font-size: clamp(0.85rem, min(1.3vw, 2.4vh), 1.2rem);
   }
   kbd {
     font: inherit;
