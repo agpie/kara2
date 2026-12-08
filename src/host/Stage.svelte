@@ -8,14 +8,18 @@
   import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
   import type { IndexEntry } from '../shared/schema.ts';
+  import JoinQR from '../shared/JoinQR.svelte';
 
   interface Props {
     playback: Playback;
     /** The next song in the queue, for the corner card. */
     next?: IndexEntry;
+    /** The join link, for the corner card's QR code. */
+    joinUrl?: string | null;
+    code?: string;
     debug?: boolean;
   }
-  let { playback, next, debug = false }: Props = $props();
+  let { playback, next, joinUrl = null, code = '', debug = false }: Props = $props();
 
   const NONE: Frame = { kind: 'none', index: -1, progress: 0, dots: 0, next: -1 };
 
@@ -149,11 +153,19 @@
       </div>
     </div>
 
-    {#if next && playback.started && !showTitle}
+    {#if playback.started && !showTitle && (next || joinUrl)}
       <div class="next-card">
-        <div class="next-label">Next</div>
-        <div class="next-title">{next.title}</div>
-        <div class="next-artist">{next.artist}</div>
+        {#if joinUrl}
+          <div class="corner-qr">
+            <JoinQR url={joinUrl} size="clamp(3.5rem, min(6vw, 10vh), 6.5rem)" />
+            <span>Scan to queue<br />{code}</span>
+          </div>
+        {/if}
+        {#if next}
+          <div class="next-label">Next</div>
+          <div class="next-title">{next.title}</div>
+          <div class="next-artist">{next.artist}</div>
+        {/if}
       </div>
     {/if}
 
@@ -423,12 +435,21 @@
     position: absolute;
     top: 3vh;
     right: 2.5vw;
-    max-width: 22vw;
+    max-width: 24vw;
     padding: 0.6rem 0.9rem;
     border-radius: 0.5rem;
     background: rgba(0, 0, 0, 0.55);
     border-left: 0.25rem solid var(--sweep);
     font-size: clamp(0.75rem, min(1.1vw, 2vh), 1.1rem);
+  }
+  .corner-qr {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    margin-bottom: 0.5em;
+    font-size: 0.85em;
+    color: #c0c0d0;
+    line-height: 1.3;
   }
   .next-label {
     font-size: 0.75em;

@@ -52,6 +52,8 @@ export const SavedParty = z.strictObject({
   held: z.boolean(),
   /** Tonight's emergency fixes, one per song. */
   fixes: z.array(SongFix).default([]),
+  /** The night's room code, kept across reloads so phones reconnect on their own. */
+  roomCode: z.string().regex(/^[A-Z0-9]{6}$/).nullable().default(null),
   savedAt: z.number(),
 });
 export type SavedParty = z.infer<typeof SavedParty>;
@@ -60,6 +62,15 @@ export type SavedParty = z.infer<typeof SavedParty>;
 
 export function makeEntry(songId: string, addedBy: string, now = Date.now(), uid = randomUid()): QueueEntry {
   return { uid, songId, addedBy, addedAt: now };
+}
+
+/**
+ * Only one copy of a song may be in the queue or playing at a time. Once
+ * it has finished it can be queued again. A second request is dropped
+ * quietly: the song already shows as queued everywhere.
+ */
+export function canQueue(queue: QueueEntry[], playingSongId: string | null | undefined, songId: string): boolean {
+  return playingSongId !== songId && !queue.some((e) => e.songId === songId);
 }
 
 export function removeEntry(queue: QueueEntry[], uid: string): QueueEntry[] {

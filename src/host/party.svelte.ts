@@ -13,6 +13,7 @@ import {
   HOST_DEVICE,
   SavedParty,
   afterSong,
+  canQueue,
   makeEntry,
   moveEntry,
   removeEntry,
@@ -23,6 +24,7 @@ import {
   type Settings,
 } from '../shared/queue.ts';
 import type { IndexEntry } from '../shared/schema.ts';
+import { makeRoomCode, type GuestState } from '../shared/protocol.ts';
 import { prefetchLyrics } from './lyricsStore.ts';
 import type { Playback } from './playback.svelte.ts';
 
@@ -61,6 +63,8 @@ export class Party {
   songs = $state.raw(new Map<string, IndexEntry>());
   /** Tonight's emergency fixes, newest first. */
   fixes = $state<SongFix[]>([]);
+  /** The night's room code: phones join with it. Kept across reloads; New party makes a new one. */
+  roomCode = $state(makeRoomCode());
 
   #playback: Playback;
   #begun = false;
@@ -106,6 +110,7 @@ export class Party {
     this.settings = saved.settings;
     this.held = saved.held;
     this.fixes = saved.fixes;
+    if (saved.roomCode) this.roomCode = saved.roomCode;
     this.version = saved.version;
     if (saved.current && known(saved.current.entry)) {
       this.resume = { entry: saved.current.entry, position: saved.current.position };
@@ -142,20 +147,52 @@ export class Party {
     this.resume = null;
     this.held = false;
     this.phase = 'idle';
+    this.roomCode = makeRoomCode();
     this.#changed();
   }
 
   // ------------------------------------------------------------ the queue
 
-  /** Adds a song to the end of the queue. Starts it if nothing is playing. */
+  /** Whether a song can be queued now: only one copy at a time, queued or playing. */
+  canQueue(songId: string): boolean {
+    return canQueue(this.queue, this.current?.entry.songId, songId);
+  }
+
+  /**
+   * Adds a song to the end of the queue and starts it if nothing is
+   * playing. Returns null, and changes nothing, for an unknown song or one
+   * already queued or playing.
+   */
   add(songId: string, addedBy: string = HOST_DEVICE): QueueEntry | null {
-    if (!this.songs.has(songId)) return null;
+    if (!this.songs.has(songId) || !this.canQueue(songId)) return null;
     const entry = makeEntry(songId, addedBy);
     this.queue = [...this.queue, entry];
     prefetchSong(songId);
     this.#changed();
     if (this.#begun && this.phase === 'idle' && !this.held) this.startNext();
     return entry;
+  }
+
+  /** A guest takes back a song they added. Only their own: `addedBy` is the phone's verified id. */
+  removeByGuest(uid: string, guestId: string): 'ok' | 'not-yours' | 'not-in-queue' {
+    const entry = this.queue.find((e) => e.uid === uid);
+    if (!entry) return 'not-in-queue';
+    if (entry.addedBy !== guestId) return 'not-yours';
+    this.remove(uid);
+    return 'ok';
+  }
+
+  /** The night as one phone sees it: songs only, its own marked, nobody else's. */
+  guestState(guestId: string): GuestState {
+    const current = this.current;
+    return {
+      version: this.version,
+      phase: this.phase,
+      held: this.held,
+      playing: current ? { songId: current.entry.songId, mine: current.entry.addedBy === guestId } : null,
+      gapEndsAt: this.gapEndsAt,
+      queue: this.queue.map((e) => ({ uid: e.uid, songId: e.songId, mine: e.addedBy === guestId })),
+    };
   }
 
   remove(uid: string): void {
@@ -349,6 +386,7 @@ export class Party {
       settings: $state.snapshot(this.settings),
       held: this.held,
       fixes: $state.snapshot(this.fixes),
+      roomCode: this.roomCode,
       savedAt: Date.now(),
     };
     set(KEY, saved).catch((error) => console.warn('[kara2] could not save the night', error));

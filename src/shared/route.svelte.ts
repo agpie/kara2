@@ -1,13 +1,13 @@
 /**
  * Hash routes, so GitHub Pages needs no server rewrites:
  *   #/host           the laptop
- *   #/join/<code>    a phone
+ *   #/join/<code>[/<laptop id>]    a phone
  *   #/workbench      adding and fixing songs
  */
 export type Route =
   | { name: 'home' }
   | { name: 'host' }
-  | { name: 'join'; code: string }
+  | { name: 'join'; code: string; hostId: string | null }
   | { name: 'workbench' };
 
 export function parseRoute(hash: string): Route {
@@ -16,7 +16,9 @@ export function parseRoute(hash: string): Route {
     case 'host':
       return { name: 'host' };
     case 'join':
-      return parts[1] ? { name: 'join', code: parts[1].toUpperCase() } : { name: 'home' };
+      return parts[1]
+        ? { name: 'join', code: parts[1].toUpperCase(), hostId: parts[2] ? safeDecode(parts[2]) : null }
+        : { name: 'home' };
     case 'workbench':
       return { name: 'workbench' };
     default:
@@ -39,4 +41,12 @@ export function createRouter() {
       return route;
     },
   };
+}
+
+function safeDecode(text: string): string | null {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
 }

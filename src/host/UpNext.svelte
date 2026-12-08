@@ -3,12 +3,14 @@
   // Also the screen when nothing is playing: stopped, or the queue is empty.
   // The join QR code joins this card in milestone 3.
   import { onMount } from 'svelte';
+  import JoinQR from '../shared/JoinQR.svelte';
   import type { Party } from './party.svelte.ts';
 
   interface Props {
     party: Party;
+    joinUrl: string | null;
   }
-  let { party }: Props = $props();
+  let { party, joinUrl }: Props = $props();
 
   let now = $state(Date.now());
   onMount(() => {
@@ -27,6 +29,16 @@
 <div class="card">
   {#if next}
     <div class="bg" style:background-image="url(https://i.ytimg.com/vi/{next.videoId}/hqdefault.jpg)"></div>
+  {/if}
+
+  {#if joinUrl}
+    <div class="join">
+      <JoinQR url={joinUrl} size="clamp(7rem, min(16vw, 28vh), 15rem)" />
+      <div class="join-text">
+        <div class="join-title">Scan to queue songs</div>
+        <div class="join-code">Room {party.roomCode}</div>
+      </div>
+    </div>
   {/if}
 
   <div class="content">
@@ -76,6 +88,27 @@
     background-position: center;
     filter: blur(40px) brightness(0.3) saturate(1.3);
     transform: scale(1.1);
+  }
+  .join {
+    position: absolute;
+    right: 4vw;
+    bottom: 5vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.8vh;
+    z-index: 1;
+  }
+  .join-title {
+    font-size: clamp(0.85rem, min(1.4vw, 2.4vh), 1.3rem);
+    font-weight: 700;
+    text-align: center;
+  }
+  .join-code {
+    font-size: clamp(0.75rem, min(1.1vw, 2vh), 1.05rem);
+    color: #b0b0c4;
+    text-align: center;
+    letter-spacing: 0.1em;
   }
   .content {
     position: relative;

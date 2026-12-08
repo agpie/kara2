@@ -8,19 +8,23 @@
   import { GAP_CHOICES } from '../shared/queue.ts';
   import type { IndexEntry } from '../shared/schema.ts';
   import { Songbook, type BrowseBy } from '../shared/songbook.ts';
+  import JoinQR from '../shared/JoinQR.svelte';
+  import type { HostLink } from './hostLink.svelte.ts';
   import type { Party } from './party.svelte.ts';
   import type { Playback } from './playback.svelte.ts';
 
-  type Tab = 'songs' | 'queue' | 'fixes' | 'settings';
+  type Tab = 'songs' | 'queue' | 'guests' | 'fixes' | 'settings';
 
   interface Props {
     party: Party;
     playback: Playback;
+    link: HostLink;
+    joinUrl: string | null;
     onClose: () => void;
     onFullscreen: () => void;
     onDebug: () => void;
   }
-  let { party, playback, onClose, onFullscreen, onDebug }: Props = $props();
+  let { party, playback, link, joinUrl, onClose, onFullscreen, onDebug }: Props = $props();
 
   let tab = $state<Tab>('songs');
   let query = $state('');
@@ -151,6 +155,9 @@
   <nav class="tabs" aria-label="Drawer sections">
     <button class:on={tab === 'songs'} onclick={() => (tab = 'songs')}>Songs</button>
     <button class:on={tab === 'queue'} onclick={() => (tab = 'queue')}>Queue <span class="count">{party.queue.length}</span></button>
+    <button class:on={tab === 'guests'} onclick={() => (tab = 'guests')}>
+      Guests {#if link.online.length}<span class="count">{link.online.length}</span>{/if}
+    </button>
     <button class:on={tab === 'fixes'} onclick={() => (tab = 'fixes')}>
       Fixes {#if party.fixes.length}<span class="count" class:warn={brokenCount > 0}>{party.fixes.length}</span>{/if}
     </button>
@@ -247,6 +254,38 @@
             <button class="ghost danger" onclick={() => party.clear()}>Clear the queue</button>
           </div>
         {/if}
+      </div>
+    {:else if tab === 'guests'}
+      <div class="list settings">
+        <div class="join-box">
+          {#if joinUrl}
+            <JoinQR url={joinUrl} size="8em" />
+          {/if}
+          <div class="join-info">
+            <div class="s-label">Room</div>
+            <div class="room-code">{party.roomCode}</div>
+            <div class="small muted">
+              {#if link.status === 'ready'}Phones scan the code to join.{:else}Opening the room…{/if}
+            </div>
+          </div>
+        </div>
+
+        <div class="setting">
+          <div class="s-label">Here tonight · {link.online.length}</div>
+          {#if link.guests.length === 0}
+            <p class="muted small">Nobody yet. Guests appear here by the username they pick when they join. The queue never shows who added which song.</p>
+          {:else}
+            <ul class="guests">
+              {#each [...link.guests].sort((a, b) => Number(b.online) - Number(a.online) || a.username.localeCompare(b.username)) as guest (guest.userId)}
+                <li class:away={!guest.online}>
+                  <span class="dot" class:on={guest.online}></span>
+                  <span class="g-name">{guest.username}</span>
+                  {#if !guest.online}<span class="muted small">left</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       </div>
     {:else if tab === 'fixes'}
       <div class="list settings">
@@ -823,6 +862,54 @@
   }
   .primary:hover:not(:disabled) {
     background: #ffd84d;
+  }
+  .join-box {
+    display: flex;
+    gap: 1em;
+    align-items: center;
+    padding: 0.8em;
+    border-radius: 0.6em;
+    background: #1b1b2b;
+  }
+  .join-info {
+    display: grid;
+    gap: 0.2em;
+  }
+  .room-code {
+    font-size: 1.6em;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+  }
+  .guests {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.2em;
+  }
+  .guests li {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    padding: 0.35em 0.5em;
+    border-radius: 0.4em;
+    background: #17172a;
+  }
+  .guests li.away {
+    opacity: 0.55;
+  }
+  .g-name {
+    flex: 1;
+    font-weight: 600;
+  }
+  .dot {
+    width: 0.6em;
+    height: 0.6em;
+    border-radius: 50%;
+    background: #55556e;
+  }
+  .dot.on {
+    background: #4cd97b;
   }
   .keys {
     margin: 0;

@@ -1,11 +1,13 @@
 <script lang="ts">
   // Routes: #/host (the laptop), #/join/<code> (a phone, milestone 3),
   // #/workbench (milestone 4). The home page links to the host for now.
-  import Host from './host/Host.svelte';
   import { loadIndex } from './shared/catalog.ts';
   import { createRouter } from './shared/route.svelte.ts';
 
   const router = createRouter();
+  // Loaded only when needed: phones never download the laptop's code, and the other way round.
+  const loadHost = () => import('./host/Host.svelte');
+  const loadGuest = () => import('./guest/Guest.svelte');
   const index = loadIndex();
 
   const minutes = (s: number | null) =>
@@ -13,14 +15,21 @@
 </script>
 
 {#if router.current.name === 'host'}
-  <Host />
+  {#await loadHost() then { default: Host }}
+    <Host />
+  {/await}
+{:else if router.current.name === 'join'}
+  {@const join = router.current}
+  {#await loadGuest() then { default: Guest }}
+    {#key join.code + (join.hostId ?? '')}
+      <Guest code={join.code} hostId={join.hostId} />
+    {/key}
+  {/await}
 {:else}
   <main>
     <h1>kara2</h1>
 
-    {#if router.current.name === 'join'}
-      <p class="muted">Joining room {router.current.code} arrives in milestone 3.</p>
-    {:else if router.current.name === 'workbench'}
+    {#if router.current.name === 'workbench'}
       <p class="muted">The workbench arrives in milestone 4.</p>
     {:else}
       <p><a class="host" href="#/host">Host a party on this laptop →</a></p>

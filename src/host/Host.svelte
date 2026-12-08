@@ -4,6 +4,8 @@
   // fixes panel comes in slice 4.
   import { onMount } from 'svelte';
   import { loadIndex } from '../shared/catalog.ts';
+  import { joinLink } from '../shared/protocol.ts';
+  import { HostLink } from './hostLink.svelte.ts';
   import { lrcFacts } from './lyricsStore.ts';
   import { Party } from './party.svelte.ts';
   import ControlDrawer from './ControlDrawer.svelte';
@@ -13,6 +15,7 @@
 
   const playback = new Playback();
   const party = new Party(playback);
+  const link = new HostLink(party, playback);
 
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
@@ -37,6 +40,21 @@
     if (search) requestAnimationFrame(() => drawer?.focusSearch());
   }
 
+  const joinUrl = $derived(
+    link.hostId ? joinLink(location.origin + location.pathname, party.roomCode, link.hostId) : null,
+  );
+
+  // Phones can join as soon as the night is loaded, even before Start.
+  $effect(() => {
+    if (loaded) void link.open(party.roomCode);
+  });
+  // Every change to the night goes to every phone.
+  $effect(() => {
+    void party.version;
+    void link.guests.length;
+    link.broadcastState();
+  });
+
   const resumeSong = $derived(party.resume ? party.song(party.resume.entry.songId) : undefined);
   const showCard = $derived(started && party.phase !== 'playing');
 
@@ -47,13 +65,16 @@
       .catch((error: Error) => (loadError = error.message));
 
     // For the developer, from the browser console: kara2.lrcFacts(36891458)
-    Object.assign(globalThis, { kara2: { lrcFacts, playback, party } });
+    Object.assign(globalThis, { kara2: { lrcFacts, playback, party, link } });
 
     const relock = () => {
       if (started && document.visibilityState === 'visible') void keepAwake();
     };
     document.addEventListener('visibilitychange', relock);
-    return () => document.removeEventListener('visibilitychange', relock);
+    return () => {
+      document.removeEventListener('visibilitychange', relock);
+      void link.close();
+    };
   });
 
   async function keepAwake() {
@@ -174,9 +195,9 @@
   </div>
 {:else}
   <div class="host" class:quiet={!mouseAwake && !drawerOpen}>
-    <Stage {playback} next={party.next} {debug} />
+    <Stage {playback} next={party.next} {joinUrl} code={party.roomCode} {debug} />
     {#if showCard}
-      <UpNext {party} />
+      <UpNext {party} {joinUrl} />
     {/if}
     {#if mouseAwake && !drawerOpen}
       <button class="controls" onclick={() => openDrawer()}>☰ Controls <kbd>Esc</kbd></button>
@@ -186,6 +207,8 @@
         bind:this={drawer}
         {party}
         {playback}
+        {link}
+        {joinUrl}
         onClose={() => (drawerOpen = false)}
         onFullscreen={toggleFullscreen}
         onDebug={() => (debug = !debug)}

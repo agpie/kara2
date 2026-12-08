@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS, SavedParty, afterSong, makeEntry, moveEntry, removeEntry } from './queue.ts';
+import { DEFAULT_SETTINGS, SavedParty, afterSong, canQueue, makeEntry, moveEntry, removeEntry } from './queue.ts';
 
 const q = ['a--x', 'b--x', 'c--x'].map((id, i) => makeEntry(id, 'host', i, `u${i}`));
 const ids = (list: { songId: string }[]) => list.map((e) => e.songId[0]).join('');
@@ -41,4 +41,11 @@ test('saved state round-trips and rejects junk', () => {
   assert.deepEqual(SavedParty.parse(saved).fixes, []); // saved before fixes existed
   assert.ok(!SavedParty.safeParse({ ...saved, settings: { gap: 7, volume: 100 } }).success);
   assert.ok(!SavedParty.safeParse({ ...saved, queue: [{ songId: 'Bad Id' }] }).success);
+});
+
+test('one copy of a song at a time: not while queued or playing', () => {
+  assert.equal(canQueue(q, null, 'a--x'), false);
+  assert.equal(canQueue(q, 'z--x', 'z--x'), false);
+  assert.equal(canQueue(q, 'z--x', 'y--x'), true);
+  assert.equal(canQueue([], null, 'a--x'), true);
 });
