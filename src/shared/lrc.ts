@@ -95,3 +95,14 @@ export async function fetchLrclib(lrcId: number, signal?: AbortSignal): Promise<
   if (!response.ok) throw new Error(`LRCLIB record ${lrcId}: ${response.status} ${response.statusText}`);
   return (await response.json()) as LrclibRecord;
 }
+
+/**
+ * Searches LRCLIB by title and artist (used by the workbench, never on the
+ * night). Records with synced lyrics come first.
+ */
+export async function searchLrclib(query: string, signal?: AbortSignal): Promise<LrclibRecord[]> {
+  const response = await fetch(`${LRCLIB_API}/search?q=${encodeURIComponent(query)}`, { signal });
+  if (!response.ok) throw new Error(`LRCLIB search: ${response.status} ${response.statusText}`);
+  const records = (await response.json()) as LrclibRecord[];
+  return records.sort((a, b) => Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics));
+}

@@ -149,7 +149,7 @@ export function missingForNight(song: SongFile): string[] {
 
 // ---------------------------------------------------------------- built files
 
-export const DATA_FORMAT = 2;
+export const DATA_FORMAT = 3;
 
 /** One row of the songbook, as little as search and browsing need. */
 export const IndexEntry = z.strictObject({
@@ -183,6 +183,9 @@ export const PlayFile = z.strictObject({
   end: z.number().nullable(),
   parts: z.array(Part).nullable(),
   lineParts: z.array(LinePart).nullable(),
+  /** The rest of the song file, so the workbench can open any song from the live site. */
+  duration: z.number().nullable(),
+  added: IsoDate,
 });
 
 export type IndexEntry = z.infer<typeof IndexEntry>;

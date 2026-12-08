@@ -13,7 +13,8 @@
     "build": "npm run catalog && vite build",
     "preview": "vite preview",
     "check": "tsx scripts/build-catalog.ts --check && svelte-check --tsconfig ./tsconfig.json && npm test",
-    "test": "tsx --test 'src/**/*.test.ts'"
+    "test": "tsx --test 'src/**/*.test.ts'",
+    "add-songs": "tsx scripts/add-songs.ts"
   },
   "dependencies": {
     "@trystero-p2p/mqtt": "^0.27.0",

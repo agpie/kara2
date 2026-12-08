@@ -114,7 +114,7 @@ export class Playback {
    * Plays a song from the start, or from `startAt` seconds (picking up after
    * a reload), applying tonight's fix for it if there is one.
    */
-  async play(entry: IndexEntry, options: { startAt?: number; fix?: SongFix } = {}): Promise<void> {
+  async play(entry: IndexEntry, options: { startAt?: number; fix?: SongFix; play?: PlayFile } = {}): Promise<void> {
     const player = this.#player;
     if (!player) throw new Error('The player is not ready yet');
     const { fix } = options;
@@ -148,9 +148,10 @@ export class Playback {
       this.#trusted = startSeconds;
     }
 
+    // The workbench passes a draft play file for a song that isn't published yet.
     let play: PlayFile;
     try {
-      play = await loadPlayFile(entry.id);
+      play = options.play ?? (await loadPlayFile(entry.id));
     } catch (error) {
       if (token === this.#token) {
         player.stopVideo();
@@ -218,6 +219,13 @@ export class Playback {
     this.#load(next, this.videoTime());
     this.onFix(song.play.id, { videoId: next === song.play.videoId ? null : next });
     this.show(next === song.play.videoId ? 'Back to the main video' : 'Switched to a backup video');
+  }
+
+  /** Jumps to `seconds` into the video. */
+  seek(seconds: number): void {
+    if (!this.song || !this.#player) return;
+    this.#player.seekTo(Math.max(0, seconds), true);
+    this.#clock?.sample();
   }
 
   /** Plays the song again from the start. */

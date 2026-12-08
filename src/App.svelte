@@ -8,6 +8,7 @@
   // Loaded only when needed: phones never download the laptop's code, and the other way round.
   const loadHost = () => import('./host/Host.svelte');
   const loadGuest = () => import('./guest/Guest.svelte');
+  const loadWorkbench = () => import('./workbench/Workbench.svelte');
   const index = loadIndex();
 
   const minutes = (s: number | null) =>
@@ -17,6 +18,10 @@
 {#if router.current.name === 'host'}
   {#await loadHost() then { default: Host }}
     <Host />
+  {/await}
+{:else if router.current.name === 'workbench'}
+  {#await loadWorkbench() then { default: Workbench }}
+    <Workbench />
   {/await}
 {:else if router.current.name === 'join'}
   {@const join = router.current}
@@ -29,11 +34,7 @@
   <main>
     <h1>kara2</h1>
 
-    {#if router.current.name === 'workbench'}
-      <p class="muted">The workbench arrives in milestone 4.</p>
-    {:else}
-      <p><a class="host" href="#/host">Host a party on this laptop →</a></p>
-    {/if}
+    <p><a class="host" href="#/host">Host a party on this laptop →</a> <a class="muted" href="#/workbench">Workbench</a></p>
 
     {#await index}
       <p class="muted">Loading the songbook…</p>

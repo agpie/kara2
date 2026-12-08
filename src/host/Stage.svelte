@@ -18,8 +18,10 @@
     joinUrl?: string | null;
     code?: string;
     debug?: boolean;
+    /** Fill a box (the workbench preview) instead of the whole screen. */
+    contained?: boolean;
   }
-  let { playback, next, joinUrl = null, code = '', debug = false }: Props = $props();
+  let { playback, next, joinUrl = null, code = '', debug = false, contained = false }: Props = $props();
 
   const NONE: Frame = { kind: 'none', index: -1, progress: 0, dots: 0, next: -1 };
 
@@ -106,7 +108,7 @@
   });
 </script>
 
-<div class="stage">
+<div class="stage" class:contained>
   <div class="video" class:hidden={!playback.song} class:ad={playback.adPlaying}>
     <div bind:this={videoHost}></div>
   </div>
@@ -218,6 +220,8 @@
 
 <style>
   .stage {
+    --vw: 1vw;
+    --vh: 1vh;
     position: fixed;
     inset: 0;
     background: #000;
@@ -225,6 +229,14 @@
     --sweep: #ffcc1a;
     --ink: #fff;
     --stroke: rgba(0, 0, 0, 0.85);
+  }
+
+  /* In a box: sizes come from the box (container units), not the screen. */
+  .stage.contained {
+    position: absolute;
+    container-type: size;
+    --vw: 1cqw;
+    --vh: 1cqh;
   }
 
   .video,
@@ -263,30 +275,30 @@
   .splash-card {
     position: relative;
     text-align: center;
-    padding: 0 6vw;
+    padding: 0 calc(var(--vw) * 6);
     animation: rise 0.5s ease-out both;
   }
   .splash-label {
-    font-size: clamp(0.8rem, min(1.6vw, 2.6vh), 1.4rem);
+    font-size: clamp(0.8rem, min(calc(var(--vw) * 1.6), calc(var(--vh) * 2.6)), 1.4rem);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--sweep);
   }
   .splash-title {
-    margin-top: 1vh;
-    font-size: clamp(2rem, min(7vw, 12vh), 8rem);
+    margin-top: calc(var(--vh) * 1);
+    font-size: clamp(2rem, min(calc(var(--vw) * 7), calc(var(--vh) * 12)), 8rem);
     font-weight: 800;
     line-height: 1.05;
     letter-spacing: -0.02em;
   }
   .splash-artist {
-    margin-top: 1.5vh;
-    font-size: clamp(1.1rem, min(3vw, 5vh), 3rem);
+    margin-top: calc(var(--vh) * 1.5);
+    font-size: clamp(1.1rem, min(calc(var(--vw) * 3), calc(var(--vh) * 5)), 3rem);
     color: #d0d0dc;
   }
   .splash-duet {
     display: inline-block;
-    margin-top: 2vh;
+    margin-top: calc(var(--vh) * 2);
     padding: 0.2rem 0.8rem;
     border-radius: 1rem;
     background: #5b3cc4;
@@ -296,7 +308,7 @@
     display: flex;
     justify-content: center;
     gap: 0.7rem;
-    margin-top: 5vh;
+    margin-top: calc(var(--vh) * 5);
   }
   .splash-wait span {
     width: 0.8rem;
@@ -314,20 +326,20 @@
 
   .title-card {
     position: absolute;
-    top: 6vh;
-    left: 5vw;
+    top: calc(var(--vh) * 6);
+    left: calc(var(--vw) * 5);
     padding: 1.2rem 1.6rem;
     border-left: 0.4rem solid var(--sweep);
     background: rgba(0, 0, 0, 0.6);
     animation: rise 0.6s ease-out both;
   }
   .song-title {
-    font-size: clamp(1.4rem, min(3.6vw, 6vh), 3.6rem);
+    font-size: clamp(1.4rem, min(calc(var(--vw) * 3.6), calc(var(--vh) * 6)), 3.6rem);
     font-weight: 800;
     line-height: 1.1;
   }
   .song-artist {
-    font-size: clamp(0.9rem, min(2vw, 3.4vh), 2rem);
+    font-size: clamp(0.9rem, min(calc(var(--vw) * 2), calc(var(--vh) * 3.4)), 2rem);
     color: #d0d0dc;
   }
 
@@ -337,14 +349,14 @@
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 5vh 4vw 5vh;
+    padding: calc(var(--vh) * 5) calc(var(--vw) * 4) calc(var(--vh) * 5);
     display: grid;
     /* minmax(0, 1fr): the column stays the screen's width however long the
        line, so fitText can see that a long line is too wide. */
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: clamp(1.2rem, 3.5vh, 2.4rem) auto auto;
+    grid-template-rows: clamp(1.2rem, calc(var(--vh) * 3.5), 2.4rem) auto auto;
     justify-items: center;
-    gap: 1.2vh;
+    gap: calc(var(--vh) * 1.2);
     background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72) 30%, rgba(0, 0, 0, 0.88));
   }
 
@@ -354,14 +366,14 @@
   }
   .ad-note {
     position: absolute;
-    top: 3vh;
+    top: calc(var(--vh) * 3);
     left: 50%;
     transform: translateX(-50%);
     padding: 0.5rem 1.2rem;
     border-radius: 2rem;
     background: rgba(0, 0, 0, 0.7);
     color: #d0d0dc;
-    font-size: clamp(0.8rem, min(1.1vw, 2vh), 1.05rem);
+    font-size: clamp(0.8rem, min(calc(var(--vw) * 1.1), calc(var(--vh) * 2)), 1.05rem);
   }
 
   .current,
@@ -373,13 +385,13 @@
   }
   .current {
     min-height: 1.25em;
-    font-size: clamp(1.8rem, min(6vw, 10.5vh), 7.5rem);
+    font-size: clamp(1.8rem, min(calc(var(--vw) * 6), calc(var(--vh) * 10.5)), 7.5rem);
     font-weight: 800;
     line-height: 1.2;
   }
   .next {
     min-height: 1.25em;
-    font-size: clamp(1.1rem, min(3.4vw, 6vh), 4.2rem);
+    font-size: clamp(1.1rem, min(calc(var(--vw) * 3.4), calc(var(--vh) * 6)), 4.2rem);
     font-weight: 700;
     line-height: 1.2;
     color: rgba(255, 255, 255, 0.55);
@@ -421,8 +433,8 @@
     align-items: center;
   }
   .dot {
-    width: clamp(0.9rem, min(1.6vw, 2.8vh), 1.8rem);
-    height: clamp(0.9rem, min(1.6vw, 2.8vh), 1.8rem);
+    width: clamp(0.9rem, min(calc(var(--vw) * 1.6), calc(var(--vh) * 2.8)), 1.8rem);
+    height: clamp(0.9rem, min(calc(var(--vw) * 1.6), calc(var(--vh) * 2.8)), 1.8rem);
     border-radius: 50%;
     border: 0.2rem solid var(--sweep);
     transition: background 0.15s;
@@ -433,14 +445,14 @@
 
   .next-card {
     position: absolute;
-    top: 3vh;
-    right: 2.5vw;
-    max-width: 24vw;
+    top: calc(var(--vh) * 3);
+    right: calc(var(--vw) * 2.5);
+    max-width: calc(var(--vw) * 24);
     padding: 0.6rem 0.9rem;
     border-radius: 0.5rem;
     background: rgba(0, 0, 0, 0.55);
     border-left: 0.25rem solid var(--sweep);
-    font-size: clamp(0.75rem, min(1.1vw, 2vh), 1.1rem);
+    font-size: clamp(0.75rem, min(calc(var(--vw) * 1.1), calc(var(--vh) * 2)), 1.1rem);
   }
   .corner-qr {
     display: flex;
@@ -476,7 +488,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     padding: 0.5rem 1rem;
-    font-size: clamp(1rem, min(1.6vw, 3vh), 1.6rem);
+    font-size: clamp(1rem, min(calc(var(--vw) * 1.6), calc(var(--vh) * 3)), 1.6rem);
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -486,13 +498,13 @@
 
   .notice {
     position: absolute;
-    top: 3vh;
+    top: calc(var(--vh) * 3);
     left: 50%;
     transform: translateX(-50%);
     padding: 0.7rem 1.4rem;
     border-radius: 2rem;
     background: rgba(20, 20, 30, 0.92);
-    font-size: clamp(0.85rem, min(1.2vw, 2.2vh), 1.2rem);
+    font-size: clamp(0.85rem, min(calc(var(--vw) * 1.2), calc(var(--vh) * 2.2)), 1.2rem);
     animation: fade 0.25s ease-out both;
   }
 
