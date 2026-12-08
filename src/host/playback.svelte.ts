@@ -26,6 +26,8 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 
 export class Playback {
   song = $state<NowPlaying | null>(null);
+  /** The song picked, from the moment it's picked (before its play file arrives) until it ends. */
+  picked = $state<IndexEntry | null>(null);
   playing = $state(false);
   buffering = $state(false);
   paused = $state(false);
@@ -107,6 +109,7 @@ export class Playback {
     clearTimeout(this.#retryTimer);
 
     this.song = null;
+    this.picked = entry;
     this.lyrics = null;
     this.lyricsStatus = 'loading';
     this.lyricsChanged = false;
@@ -128,7 +131,10 @@ export class Playback {
     try {
       play = await loadPlayFile(entry.id);
     } catch (error) {
-      if (token === this.#token) player.stopVideo();
+      if (token === this.#token) {
+        player.stopVideo();
+        this.picked = null;
+      }
       throw error;
     }
     if (token !== this.#token) return;
@@ -264,6 +270,7 @@ export class Playback {
     clearTimeout(this.#retryTimer);
     this.#player?.stopVideo();
     this.song = null;
+    this.picked = null;
     this.lyrics = null;
     this.playing = false;
     this.paused = false;

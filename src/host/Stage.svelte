@@ -3,6 +3,7 @@
   // along the bottom, classic karaoke style. The lyrics follow the video's
   // own clock, redrawn every frame.
   import { onMount } from 'svelte';
+  import { fade } from 'svelte/transition';
   import { Fitter } from './fitText.ts';
   import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
@@ -62,6 +63,10 @@
   const lines = $derived(playback.lyrics?.lines ?? []);
   const current = $derived(frame.index >= 0 ? (lines[frame.index]?.[1] ?? '') : '');
   const upcoming = $derived(frame.next >= 0 ? (lines[frame.next]?.[1] ?? '') : '');
+  // The splash covers the video from the moment a song is picked until the
+  // song itself plays: through loading, buffering and a blocked ad. A real
+  // ad is never covered (YouTube's terms), so the splash steps aside for it.
+  const splash = $derived(playback.picked !== null && !playback.started && !playback.adPlaying);
   const showTitle = $derived(
     playback.song !== null && (frame.kind === 'intro' || frame.kind === 'none') && videoTime < 8,
   );
@@ -146,6 +151,20 @@
     {/if}
   {/if}
 
+  {#if splash && playback.picked}
+    {@const song = playback.picked}
+    <div class="splash" out:fade={{ duration: 400 }}>
+      <div class="splash-bg" style:background-image="url(https://i.ytimg.com/vi/{song.videoId}/hqdefault.jpg)"></div>
+      <div class="splash-card">
+        <div class="splash-label">Up now</div>
+        <div class="splash-title">{song.title}</div>
+        <div class="splash-artist">{song.artist}</div>
+        {#if song.parts >= 2}<div class="splash-duet">Duet</div>{/if}
+        <div class="splash-wait" aria-label="Getting the video ready"><span></span><span></span><span></span></div>
+      </div>
+    </div>
+  {/if}
+
   {#if playback.notice}
     <div class="notice" role="status">{playback.notice}</div>
   {/if}
@@ -200,6 +219,74 @@
   /* During an ad the video takes clicks, so the host can press Skip. */
   .video.ad :global(iframe) {
     pointer-events: auto;
+  }
+
+  .splash {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: #07070c;
+    overflow: hidden;
+  }
+  .splash-bg {
+    position: absolute;
+    inset: -5%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(40px) brightness(0.35) saturate(1.3);
+    transform: scale(1.1);
+  }
+  .splash-card {
+    position: relative;
+    text-align: center;
+    padding: 0 6vw;
+    animation: rise 0.5s ease-out both;
+  }
+  .splash-label {
+    font-size: clamp(0.9rem, 1.6vw, 1.4rem);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--sweep);
+  }
+  .splash-title {
+    margin-top: 1vh;
+    font-size: clamp(2.6rem, 7vw, 8rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+  .splash-artist {
+    margin-top: 1.5vh;
+    font-size: clamp(1.3rem, 3vw, 3rem);
+    color: #d0d0dc;
+  }
+  .splash-duet {
+    display: inline-block;
+    margin-top: 2vh;
+    padding: 0.2rem 0.8rem;
+    border-radius: 1rem;
+    background: #5b3cc4;
+    font-weight: 700;
+  }
+  .splash-wait {
+    display: flex;
+    justify-content: center;
+    gap: 0.7rem;
+    margin-top: 5vh;
+  }
+  .splash-wait span {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.7);
+    animation: breathe 1.2s ease-in-out infinite;
+  }
+  .splash-wait span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .splash-wait span:nth-child(3) {
+    animation-delay: 0.4s;
   }
 
   .title-card {
