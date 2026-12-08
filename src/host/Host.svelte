@@ -76,8 +76,8 @@
       event.preventDefault();
       return;
     }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select')) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('input, textarea, select')) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
     // Match the character, not the key position, so the shortcuts follow
