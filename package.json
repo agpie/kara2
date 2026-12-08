@@ -12,9 +12,11 @@
     "dev": "npm run catalog && vite",
     "build": "npm run catalog && vite build",
     "preview": "vite preview",
-    "check": "tsx scripts/build-catalog.ts --check && svelte-check --tsconfig ./tsconfig.json"
+    "check": "tsx scripts/build-catalog.ts --check && svelte-check --tsconfig ./tsconfig.json && npm test",
+    "test": "tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
+    "idb-keyval": "~6.3.0",
     "zod": "~4.6.7"
   },
   "devDependencies": {

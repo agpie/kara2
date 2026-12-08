@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Milestone 1 placeholder: proves the site deploys and the songbook loads.
-  // The host, phone and workbench screens arrive in milestones 2–4.
+  // Routes: #/host (the laptop), #/join/<code> (a phone, milestone 3),
+  // #/workbench (milestone 4). The home page links to the host for now.
+  import Host from './host/Host.svelte';
   import { loadIndex } from './shared/catalog.ts';
   import { createRouter } from './shared/route.svelte.ts';
 
@@ -11,42 +12,55 @@
     s === null ? '–:––' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 </script>
 
-<main>
-  <h1>kara2</h1>
+{#if router.current.name === 'host'}
+  <Host />
+{:else}
+  <main>
+    <h1>kara2</h1>
 
-  {#if router.current.name === 'host'}
-    <p class="muted">The host screen arrives in milestone 2.</p>
-  {:else if router.current.name === 'join'}
-    <p class="muted">Joining room {router.current.code} arrives in milestone 3.</p>
-  {:else if router.current.name === 'workbench'}
-    <p class="muted">The workbench arrives in milestone 4.</p>
-  {/if}
+    {#if router.current.name === 'join'}
+      <p class="muted">Joining room {router.current.code} arrives in milestone 3.</p>
+    {:else if router.current.name === 'workbench'}
+      <p class="muted">The workbench arrives in milestone 4.</p>
+    {:else}
+      <p><a class="host" href="#/host">Host a party on this laptop →</a></p>
+    {/if}
 
-  {#await index}
-    <p class="muted">Loading the songbook…</p>
-  {:then { songs, count, built }}
-    <p>{count} {count === 1 ? 'song' : 'songs'} in the songbook · built {new Date(built).toLocaleString()}</p>
-    <ul>
-      {#each songs as song (song.id)}
-        <li>
-          <img src="https://i.ytimg.com/vi/{song.videoId}/mqdefault.jpg" alt="" loading="lazy" />
-          <span class="title">{song.title}</span>
-          <span class="muted">{song.artist}</span>
-          {#if song.parts >= 2}<span class="badge">Duet</span>{/if}
-          <span class="muted length">{minutes(song.length)}</span>
-        </li>
-      {/each}
-    </ul>
-  {:catch error}
-    <p class="error">Couldn't load the songbook: {error.message}</p>
-  {/await}
-</main>
+    {#await index}
+      <p class="muted">Loading the songbook…</p>
+    {:then { songs, count }}
+      <p class="muted">{count} {count === 1 ? 'song' : 'songs'} in the songbook</p>
+      <ul>
+        {#each songs as song (song.id)}
+          <li>
+            <img src="https://i.ytimg.com/vi/{song.videoId}/mqdefault.jpg" alt="" loading="lazy" />
+            <span class="title">{song.title}</span>
+            <span class="muted">{song.artist}</span>
+            {#if song.parts >= 2}<span class="badge">Duet</span>{/if}
+            <span class="muted length">{minutes(song.length)}</span>
+          </li>
+        {/each}
+      </ul>
+    {:catch error}
+      <p class="error">Couldn't load the songbook: {error.message}</p>
+    {/await}
+  </main>
+{/if}
 
 <style>
   main {
     max-width: 40rem;
     margin: 0 auto;
     padding: 2rem 1rem;
+  }
+  .host {
+    display: inline-block;
+    padding: 0.7rem 1.2rem;
+    border-radius: 2rem;
+    background: #ffcc1a;
+    color: #111;
+    font-weight: 700;
+    text-decoration: none;
   }
   ul {
     list-style: none;

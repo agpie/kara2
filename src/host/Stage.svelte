@@ -1,0 +1,296 @@
+<script lang="ts">
+  // The stage: the video fills the screen and the lyrics sit in a dark band
+  // along the bottom, classic karaoke style. The lyrics follow the video's
+  // own clock, redrawn every frame.
+  import { onMount } from 'svelte';
+  import { fitText } from './fitText.ts';
+  import { frameAt, type Frame } from './lyricsEngine.ts';
+  import type { Playback } from './playback.svelte.ts';
+
+  interface Props {
+    playback: Playback;
+    debug?: boolean;
+  }
+  let { playback, debug = false }: Props = $props();
+
+  const NONE: Frame = { kind: 'none', index: -1, progress: 0, dots: 0, next: -1 };
+
+  let videoHost: HTMLDivElement;
+  let frame = $state.raw<Frame>(NONE);
+  let videoTime = $state(0);
+
+  const lines = $derived(playback.lyrics?.lines ?? []);
+  const current = $derived(frame.index >= 0 ? (lines[frame.index]?.[1] ?? '') : '');
+  const upcoming = $derived(frame.next >= 0 ? (lines[frame.next]?.[1] ?? '') : '');
+  const showTitle = $derived(
+    playback.song !== null && (frame.kind === 'intro' || frame.kind === 'none') && videoTime < 8,
+  );
+
+  onMount(() => {
+    void playback.attach(videoHost).catch((error: Error) => playback.show(error.message));
+    let raf = 0;
+    const draw = () => {
+      videoTime = playback.videoTime();
+      if (playback.song && lines.length) frame = frameAt(lines, playback.lyricTime());
+      else if (frame !== NONE) frame = NONE;
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      playback.destroy();
+    };
+  });
+</script>
+
+<div class="stage">
+  <div class="video" class:hidden={!playback.song}>
+    <div bind:this={videoHost}></div>
+  </div>
+
+  {#if playback.song}
+    {#if showTitle}
+      <div class="title-card">
+        <div class="song-title">{playback.song.entry.title}</div>
+        <div class="song-artist">{playback.song.entry.artist}</div>
+      </div>
+    {/if}
+
+    <div class="band">
+      <div class="dots" aria-hidden="true">
+        {#if frame.kind === 'countdown'}
+          {#each [3, 2, 1] as n (n)}
+            <span class="dot" class:on={frame.dots >= n}></span>
+          {/each}
+        {/if}
+      </div>
+
+      <div class="current">
+        {#if frame.kind === 'line' || frame.kind === 'gap'}
+          <span class="line" style="--p: {frame.progress}" use:fitText={current}>
+            <span class="base">{current}</span>
+            <span class="fill" aria-hidden="true">{current}</span>
+          </span>
+        {:else if frame.kind === 'instrumental'}
+          <span class="marker">♪ instrumental</span>
+        {:else if playback.lyricsStatus === 'loading' && !playback.lyrics}
+          <span class="marker quiet">Loading lyrics…</span>
+        {/if}
+      </div>
+
+      <div class="next">
+        {#if upcoming && frame.kind !== 'outro'}
+          <span class="line" use:fitText={upcoming}>{upcoming}</span>
+        {/if}
+      </div>
+    </div>
+
+    {#if !playback.playing && !playback.buffering && videoTime > 0}
+      <div class="paused">Paused</div>
+    {/if}
+  {/if}
+
+  {#if playback.notice}
+    <div class="notice" role="status">{playback.notice}</div>
+  {/if}
+
+  {#if debug}
+    <pre class="debug">{JSON.stringify(
+        {
+          song: playback.song?.entry.id ?? null,
+          video: videoTime.toFixed(2),
+          lyric: (videoTime - playback.offset).toFixed(2),
+          offset: playback.offset,
+          frame,
+          lyrics: playback.lyricsStatus,
+          lines: lines.length,
+          fetchedCheck: playback.lyrics?.check ?? null,
+          fileCheck: playback.song?.play.lrcCheck ?? null,
+          changed: playback.lyricsChanged,
+          lrclibDuration: playback.lyrics?.duration ?? null,
+          videoDuration: playback.videoDuration,
+          stopAt: playback.stopAt(),
+        },
+        null,
+        1,
+      )}</pre>
+  {/if}
+</div>
+
+<style>
+  .stage {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    overflow: hidden;
+    --sweep: #ffcc1a;
+    --ink: #fff;
+    --stroke: rgba(0, 0, 0, 0.85);
+  }
+
+  .video,
+  .video :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    pointer-events: none; /* the mouse is for the host's controls, not YouTube's */
+  }
+  .video.hidden {
+    visibility: hidden;
+  }
+
+  .title-card {
+    position: absolute;
+    top: 6vh;
+    left: 5vw;
+    padding: 1.2rem 1.6rem;
+    border-left: 0.4rem solid var(--sweep);
+    background: rgba(0, 0, 0, 0.6);
+    animation: rise 0.6s ease-out both;
+  }
+  .song-title {
+    font-size: clamp(1.6rem, 3.6vw, 3.6rem);
+    font-weight: 800;
+    line-height: 1.1;
+  }
+  .song-artist {
+    font-size: clamp(1rem, 2vw, 2rem);
+    color: #d0d0dc;
+  }
+
+  .band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 6vh 4vw 6vh;
+    display: grid;
+    grid-template-rows: 2.2rem auto auto;
+    justify-items: center;
+    gap: 1.2vh;
+    background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72) 30%, rgba(0, 0, 0, 0.88));
+  }
+
+  .current,
+  .next {
+    width: 100%;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .current {
+    min-height: 1.25em;
+    font-size: clamp(2.4rem, 6vw, 7.5rem);
+    font-weight: 800;
+    line-height: 1.2;
+  }
+  .next {
+    min-height: 1.25em;
+    font-size: clamp(1.4rem, 3.4vw, 4.2rem);
+    font-weight: 700;
+    line-height: 1.2;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .line {
+    position: relative;
+    display: inline-block;
+    white-space: nowrap;
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.12em var(--stroke);
+  }
+  .base {
+    color: var(--ink);
+  }
+  .fill {
+    position: absolute;
+    inset: 0;
+    color: var(--sweep);
+    clip-path: inset(-0.3em calc((1 - var(--p)) * 100%) -0.3em -0.1em);
+    text-shadow: 0 0 0.35em rgba(255, 204, 26, 0.45);
+  }
+
+  .marker {
+    font-size: 0.6em;
+    font-style: italic;
+    color: rgba(255, 255, 255, 0.8);
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  .marker.quiet {
+    font-size: 0.45em;
+    animation: none;
+    color: rgba(255, 255, 255, 0.5);
+  }
+
+  .dots {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+  }
+  .dot {
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    border: 0.2rem solid var(--sweep);
+    transition: background 0.15s;
+  }
+  .dot.on {
+    background: var(--sweep);
+  }
+
+  .paused {
+    position: absolute;
+    top: 6vh;
+    right: 5vw;
+    padding: 0.5rem 1rem;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: rgba(0, 0, 0, 0.7);
+    border-radius: 0.4rem;
+  }
+
+  .notice {
+    position: absolute;
+    top: 3vh;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.7rem 1.4rem;
+    border-radius: 2rem;
+    background: rgba(20, 20, 30, 0.92);
+    font-size: 1.2rem;
+    animation: fade 0.25s ease-out both;
+  }
+
+  .debug {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    margin: 0;
+    padding: 0.6rem;
+    max-width: 30rem;
+    font-size: 0.75rem;
+    background: rgba(0, 0, 0, 0.8);
+    color: #9f9;
+    pointer-events: none;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.6rem);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.45;
+    }
+  }
+</style>

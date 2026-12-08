@@ -1,0 +1,237 @@
+/**
+ * Plays one song at a time on the laptop: the YouTube video, its lyrics from
+ * LRCLIB, the smoothed clock the lyrics follow, the fade at the end, and
+ * what happens when a video won't play.
+ */
+import { loadPlayFile } from '../shared/catalog.ts';
+import type { IndexEntry, PlayFile } from '../shared/schema.ts';
+import { createClock, type VideoClock } from './clock.ts';
+import { NoSyncedLyrics, getLyrics, matchesCheck, type SongLyrics } from './lyricsStore.ts';
+import { PlayerState, createPlayer, isUnplayable, type YTPlayer } from './youtube.ts';
+
+export type LyricsStatus = 'loading' | 'ready' | 'missing' | 'retrying';
+export type EndReason = 'finished' | 'stopped' | 'unplayable';
+
+export interface NowPlaying {
+  entry: IndexEntry;
+  play: PlayFile;
+}
+
+const FADE = 3; // s: volume fades over the last 3 s
+const SAMPLE_MS = 200; // how often the player is read
+const LYRICS_RETRY_MS = 10_000;
+const NOTICE_MS = 4_000;
+
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+export class Playback {
+  song = $state<NowPlaying | null>(null);
+  playing = $state(false);
+  buffering = $state(false);
+  lyrics = $state<SongLyrics | null>(null);
+  lyricsStatus = $state<LyricsStatus>('loading');
+  /** The fetched lyrics don't match the song file's fingerprint (LRCLIB record edited). */
+  lyricsChanged = $state(false);
+  offset = $state(0);
+  /** 0–100, before the end-of-song fade. */
+  volume = $state(100);
+  notice = $state<string | null>(null);
+  /** The video's own length, once the player knows it. */
+  videoDuration = $state(0);
+
+  /** Called once each time a song stops playing, for whatever reason. */
+  onEnded: (song: NowPlaying, reason: EndReason) => void = () => {};
+
+  #player: YTPlayer | null = null;
+  #clock: VideoClock | null = null;
+  #sampler: ReturnType<typeof setInterval> | undefined;
+  #noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #token = 0; // bumps with every new song, so late answers for an old song are ignored
+  #ending = false;
+  #applied = -1; // the volume last sent to the player
+
+  /** Creates the YouTube player inside `element`. Call once, after the Start click. */
+  async attach(element: HTMLElement): Promise<void> {
+    const player = await createPlayer(element, {
+      onState: (state) => this.#onState(state),
+      onError: (code) => this.#onError(code),
+    });
+    this.#player = player;
+    this.#clock = createClock(() => ({
+      time: player.getCurrentTime() || 0,
+      playing: player.getPlayerState() === PlayerState.PLAYING,
+      rate: player.getPlaybackRate() || 1,
+    }));
+    this.#sampler = setInterval(() => this.#tick(), SAMPLE_MS);
+  }
+
+  get ready(): boolean {
+    return this.#player !== null;
+  }
+
+  /** Seconds into the video, smoothed. */
+  videoTime(): number {
+    return this.#clock?.now() ?? 0;
+  }
+
+  /** Seconds into the lyrics: video time − offset. */
+  lyricTime(): number {
+    return this.videoTime() - this.offset;
+  }
+
+  /** Where this song stops: its `end`, or the end of the video. */
+  stopAt(): number | null {
+    const end = this.song?.play.end ?? null;
+    if (end !== null) return end;
+    return this.videoDuration > 0 ? this.videoDuration : null;
+  }
+
+  async play(entry: IndexEntry): Promise<void> {
+    if (!this.#player) throw new Error('The player is not ready yet');
+    const token = ++this.#token;
+    clearTimeout(this.#retryTimer);
+
+    const play = await loadPlayFile(entry.id);
+    if (token !== this.#token) return;
+
+    this.song = { entry, play };
+    this.offset = play.offset;
+    this.lyrics = null;
+    this.lyricsStatus = 'loading';
+    this.lyricsChanged = false;
+    this.videoDuration = 0;
+    this.#ending = false;
+    this.#setVolume(this.volume);
+    this.#player.loadVideoById({ videoId: play.videoId });
+    this.#clock?.sample();
+    void this.#loadLyrics(play, token);
+  }
+
+  toggle(): void {
+    if (!this.#player || !this.song) return;
+    if (this.playing) this.#player.pauseVideo();
+    else this.#player.playVideo();
+  }
+
+  /** Stops the song now; the host decides what comes next. */
+  stop(): void {
+    this.#end('stopped');
+  }
+
+  /** Moves the lyrics later (+) or earlier (−) for this song. */
+  nudge(seconds: number): void {
+    if (!this.song) return;
+    this.offset = round1(this.offset + seconds);
+    this.show(`Lyrics ${this.offset > 0 ? '+' : ''}${this.offset.toFixed(1)} s`);
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(100, Math.round(volume)));
+    this.#setVolume(this.volume);
+    this.show(`Volume ${this.volume}`);
+  }
+
+  show(message: string): void {
+    this.notice = message;
+    clearTimeout(this.#noticeTimer);
+    this.#noticeTimer = setTimeout(() => (this.notice = null), NOTICE_MS);
+  }
+
+  destroy(): void {
+    clearInterval(this.#sampler);
+    clearTimeout(this.#retryTimer);
+    clearTimeout(this.#noticeTimer);
+    this.#player?.destroy();
+    this.#player = null;
+  }
+
+  // ------------------------------------------------------------ inside
+
+  async #loadLyrics(play: PlayFile, token: number): Promise<void> {
+    try {
+      const lyrics = await getLyrics(play.lrcId);
+      if (token !== this.#token) return;
+      this.lyrics = lyrics;
+      this.lyricsStatus = 'ready';
+      this.lyricsChanged = !matchesCheck(lyrics, play.lrcCheck);
+      if (this.lyricsChanged) {
+        console.warn(`[kara2] ${play.id}: LRCLIB lyrics differ from the song file's fingerprint`, {
+          expected: play.lrcCheck,
+          fetched: lyrics.check,
+        });
+      }
+    } catch (error) {
+      if (token !== this.#token) return;
+      if (error instanceof NoSyncedLyrics) {
+        this.lyricsStatus = 'missing';
+        this.show('No synced lyrics for this song');
+        return;
+      }
+      console.warn(`[kara2] ${play.id}: lyrics fetch failed, retrying`, error);
+      if (this.lyricsStatus !== 'retrying') this.show("Lyrics aren't loading. Still trying…");
+      this.lyricsStatus = 'retrying';
+      this.#retryTimer = setTimeout(() => this.#loadLyrics(play, token), LYRICS_RETRY_MS);
+    }
+  }
+
+  #tick(): void {
+    const player = this.#player;
+    if (!player || !this.#clock) return;
+    this.#clock.sample();
+    if (!this.song || this.#ending) return;
+
+    const stopAt = this.stopAt();
+    if (stopAt === null) return;
+    const left = stopAt - this.videoTime();
+    if (left <= 0.05) {
+      this.#end('finished');
+    } else if (left < FADE) {
+      this.#setVolume((this.volume * left) / FADE);
+    } else {
+      this.#setVolume(this.volume);
+    }
+  }
+
+  #onState(state: number): void {
+    this.playing = state === PlayerState.PLAYING;
+    this.buffering = state === PlayerState.BUFFERING;
+    if (this.playing && this.#player) {
+      const duration = this.#player.getDuration();
+      if (duration > 0) this.videoDuration = duration;
+    }
+    this.#clock?.sample();
+    if (state === PlayerState.ENDED && this.song && !this.#ending) this.#end('finished');
+  }
+
+  #onError(code: number): void {
+    console.warn(`[kara2] player error ${code}`, this.song?.play.videoId);
+    if (!this.song) return;
+    if (isUnplayable(code)) {
+      this.show('Video unavailable, skipping');
+      this.#end('unplayable');
+    } else {
+      this.show(`The video stopped (error ${code})`);
+    }
+  }
+
+  #end(reason: EndReason): void {
+    const song = this.song;
+    if (!song || this.#ending) return;
+    this.#ending = true;
+    this.#token++;
+    clearTimeout(this.#retryTimer);
+    this.#player?.stopVideo();
+    this.song = null;
+    this.lyrics = null;
+    this.playing = false;
+    this.onEnded(song, reason);
+  }
+
+  #setVolume(volume: number): void {
+    const v = Math.round(volume);
+    if (v === this.#applied) return;
+    this.#applied = v;
+    this.#player?.setVolume(v);
+  }
+}
