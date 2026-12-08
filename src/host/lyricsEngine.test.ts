@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameAt, lineAt, sungLength } from './lyricsEngine.ts';
+import { charWeights, frameAt, lineAt, sungLength, sweepIndex } from './lyricsEngine.ts';
 import type { TimedLine } from '../shared/lrc.ts';
 
 // Made-up lines: a 10 s intro, two close lines, a long instrumental, a pause, the end.
@@ -73,4 +73,36 @@ test('outro after the last line', () => {
 test('no sung lines at all', () => {
   assert.equal(frameAt([], 10).kind, 'none');
   assert.equal(frameAt([[5, '']], 10).kind, 'none');
+});
+
+test('the sweep moves by syllables: spaces take no time, long words take longer', () => {
+  const text = 'I wonderfully go';
+  // "I" = 1 syllable, "wonderfully" = 4, "go" = 1: 6 in all
+  assert.equal(sweepIndex(text, 0), 0);
+  assert.equal(sweepIndex(text, 1), text.length);
+  // after 1/6 of the time, "I" is done and the sweep is at the space
+  assert.ok(Math.abs(sweepIndex(text, 1 / 6) - 1) < 1e-9);
+  // halfway through the time is inside "wonderfully", not past it
+  const half = sweepIndex(text, 0.5);
+  assert.ok(half > 2 && half < 13, `got ${half}`);
+  // spaces weigh nothing
+  assert.equal(charWeights(text)[1], 0);
+});
+
+test('a comma holds the sweep for a moment', () => {
+  const w = charWeights('Oh, yes');
+  assert.ok(w[2]! > 0);
+  // "Oh" = 1, the comma = 0.35, "yes" = 1: from 43% to 57% of the time the
+  // sweep sits on the comma, which is drawn at no width
+  const a = sweepIndex('Oh, yes', 0.45);
+  const b = sweepIndex('Oh, yes', 0.55);
+  assert.ok(a >= 2 && a < 3 && b >= 2 && b < 3, `${a} ${b}`);
+});
+
+test('the sweep never leaves the line', () => {
+  for (const p of [-1, 0, 0.3, 0.99, 1, 2]) {
+    const i = sweepIndex('Players, put your pinky rings up', p);
+    assert.ok(i >= 0 && i <= 32);
+  }
+  assert.equal(sweepIndex('', 0.5), 0);
 });

@@ -99,15 +99,12 @@ export class Playback {
   }
 
   async play(entry: IndexEntry): Promise<void> {
-    if (!this.#player) throw new Error('The player is not ready yet');
+    const player = this.#player;
+    if (!player) throw new Error('The player is not ready yet');
     const token = ++this.#token;
     clearTimeout(this.#retryTimer);
 
-    const play = await loadPlayFile(entry.id);
-    if (token !== this.#token) return;
-
-    this.song = { entry, play };
-    this.offset = play.offset;
+    this.song = null;
     this.lyrics = null;
     this.lyricsStatus = 'loading';
     this.lyricsChanged = false;
@@ -117,9 +114,25 @@ export class Playback {
     this.#songStarted = false;
     this.#trusted = 0;
     this.#ending = false;
+
+    // Start the video at once (the index has its id); the play file, with
+    // the offset and lyrics id, arrives alongside.
     this.#setVolume(this.volume);
-    this.#player.loadVideoById({ videoId: play.videoId });
+    player.loadVideoById({ videoId: entry.videoId });
     this.#clock?.sample();
+
+    let play: PlayFile;
+    try {
+      play = await loadPlayFile(entry.id);
+    } catch (error) {
+      if (token === this.#token) player.stopVideo();
+      throw error;
+    }
+    if (token !== this.#token) return;
+
+    if (play.videoId !== entry.videoId) player.loadVideoById({ videoId: play.videoId });
+    this.song = { entry, play };
+    this.offset = play.offset;
     void this.#loadLyrics(play, token);
   }
 

@@ -115,3 +115,46 @@ export function frameAt(lines: TimedLine[], t: number): Frame {
 }
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+// ---------------------------------------------------------------- the sweep inside a line
+
+/**
+ * How far through a line's text the sweep is, as a fractional character
+ * index (0 to text.length), given the time progress through the line.
+ *
+ * LRCLIB only times line starts, so this is an estimate. Rather than move
+ * at a steady pace across the letters, the sweep moves by syllables: each
+ * word takes time in proportion to its vowel groups, spaces take none, and
+ * a comma or similar holds the sweep for a moment.
+ */
+export function sweepIndex(text: string, progress: number): number {
+  const weights = charWeights(text);
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (total <= 0) return text.length * clamp01(progress);
+
+  let target = clamp01(progress) * total;
+  for (let i = 0; i < weights.length; i++) {
+    const w = weights[i]!;
+    if (target <= w) return w > 0 ? i + target / w : i;
+    target -= w;
+  }
+  return text.length;
+}
+
+const PAUSE = 0.35; // a comma-like pause, in syllables
+const WORD = /[\p{L}\p{N}'’]+/gu;
+const VOWELS = /[aeiouyàáâäãåæèéêëìíîïòóôöõøœùúûüýÿ]+/giu;
+
+/** Time weight of each character, in syllables. */
+export function charWeights(text: string): number[] {
+  const weights = new Array<number>(text.length).fill(0);
+  for (const match of text.matchAll(WORD)) {
+    const word = match[0];
+    const syllables = Math.max(1, (word.match(VOWELS) ?? []).length - (/[^aeiouy]e$/i.test(word) && word.length > 3 ? 1 : 0));
+    for (let k = 0; k < word.length; k++) weights[match.index + k] = syllables / word.length;
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (/[,;:.!?…—–]/.test(text[i]!) && i < text.length - 1) weights[i] = PAUSE;
+  }
+  return weights;
+}

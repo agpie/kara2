@@ -23,3 +23,7 @@ test('fingerprint ignores line endings but not edits', () => {
   assert.ok(!sameCheck(a, lrcCheck(parseLrc(sample.replace('Line two', 'Line 2')))));
   assert.ok(!sameCheck(a, lrcCheck(parseLrc(sample.replace('00:15.8', '00:15.9')))));
 });
+
+test('enhanced LRC word times are dropped from the text', () => {
+  assert.deepEqual(parseLrc('[00:05.00] <00:05.00> Hello <00:05.50> there'), [[5, 'Hello there']]);
+});

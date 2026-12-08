@@ -7,14 +7,15 @@ import { CatalogIndex, PlayFile } from './schema.ts';
 
 const base = import.meta.env.BASE_URL;
 
-async function getJson(path: string): Promise<unknown> {
-  const response = await fetch(base + path, { cache: 'no-cache' });
+async function getJson(path: string, cache: RequestCache = 'default'): Promise<unknown> {
+  const response = await fetch(base + path, { cache });
   if (!response.ok) throw new Error(`${path}: ${response.status} ${response.statusText}`);
   return response.json();
 }
 
 export async function loadIndex(): Promise<CatalogIndex> {
-  return CatalogIndex.parse(await getJson('data/index.json'));
+  // Always ask whether the songbook has changed; play files can come from the cache.
+  return CatalogIndex.parse(await getJson('data/index.json', 'no-cache'));
 }
 
 export async function loadPlayFile(songId: string): Promise<PlayFile> {

@@ -46,7 +46,12 @@ export function parseLrc(lrc: string): TimedLine[] {
     const lead = raw.match(LEADING_STAMPS);
     if (!lead) continue;
 
-    const text = raw.slice(lead[0].length).trim();
+    // Enhanced LRC puts a time before each word, <mm:ss.xx>; kara2 shows the words only.
+    const text = raw
+      .slice(lead[0].length)
+      .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     for (const m of lead[0].matchAll(STAMP)) {
       const minutes = Number(m[1]);
       const seconds = Number(m[2]);

@@ -4,7 +4,7 @@
   // own clock, redrawn every frame.
   import { onMount } from 'svelte';
   import { fitText } from './fitText.ts';
-  import { frameAt, type Frame } from './lyricsEngine.ts';
+  import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
 
   interface Props {
@@ -18,6 +18,42 @@
   let videoHost: HTMLDivElement;
   let frame = $state.raw<Frame>(NONE);
   let videoTime = $state(0);
+  /** How far the sweep has got across the current line, in px. */
+  let sweepX = $state(0);
+  let baseEl = $state<HTMLSpanElement>();
+
+  // Where each character boundary of the current line sits, in px from its
+  // left edge, re-measured when the text or its fitted size changes.
+  let edges: number[] = [];
+  let measuredText = '';
+  let measuredWidth = -1;
+
+  function measure(el: HTMLSpanElement) {
+    const node = el.firstChild;
+    const width = el.offsetWidth;
+    measuredText = el.textContent ?? '';
+    measuredWidth = width;
+    edges = [];
+    if (!node || node.nodeType !== Node.TEXT_NODE) return;
+    const left = el.getBoundingClientRect().left;
+    const range = document.createRange();
+    const length = node.textContent?.length ?? 0;
+    for (let i = 0; i < length; i++) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      edges.push(range.getBoundingClientRect().left - left);
+    }
+    edges.push(el.getBoundingClientRect().width);
+  }
+
+  function sweepPx(text: string, progress: number): number {
+    if (progress >= 1) return measuredWidth;
+    const at = sweepIndex(text, progress);
+    const i = Math.floor(at);
+    const a = edges[i] ?? measuredWidth;
+    const b = edges[i + 1] ?? measuredWidth;
+    return a + (b - a) * (at - i);
+  }
 
   const lines = $derived(playback.lyrics?.lines ?? []);
   const current = $derived(frame.index >= 0 ? (lines[frame.index]?.[1] ?? '') : '');
@@ -33,6 +69,10 @@
       videoTime = playback.videoTime();
       if (playback.song && lines.length) frame = frameAt(lines, playback.lyricTime());
       else if (frame !== NONE) frame = NONE;
+      if (baseEl && (frame.kind === 'line' || frame.kind === 'gap')) {
+        if (baseEl.textContent !== measuredText || baseEl.offsetWidth !== measuredWidth) measure(baseEl);
+        sweepX = sweepPx(measuredText, frame.progress);
+      }
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
@@ -44,7 +84,7 @@
 </script>
 
 <div class="stage">
-  <div class="video" class:hidden={!playback.song}>
+  <div class="video" class:hidden={!playback.song} class:ad={playback.adPlaying}>
     <div bind:this={videoHost}></div>
   </div>
 
@@ -67,14 +107,14 @@
 
       <div class="current">
         {#if frame.kind === 'line' || frame.kind === 'gap'}
-          <span class="line" style="--p: {frame.progress}" use:fitText={current}>
-            <span class="base">{current}</span>
+          <span class="line" style="--x: {sweepX}px" use:fitText={current}>
+            <span class="base" bind:this={baseEl}>{current}</span>
             <span class="fill" aria-hidden="true">{current}</span>
           </span>
         {:else if frame.kind === 'instrumental'}
           <span class="marker">♪ instrumental</span>
         {:else if playback.adPlaying}
-          <span class="marker quiet">Ad playing · the song starts after it</span>
+          <span class="marker quiet">Ad playing · click <b>Skip</b> on the video when it appears</span>
         {:else if playback.lyricsStatus === 'loading' && !playback.lyrics}
           <span class="marker quiet">Loading lyrics…</span>
         {/if}
@@ -143,6 +183,10 @@
   .video.hidden {
     visibility: hidden;
   }
+  /* During an ad the video takes clicks, so the host can press Skip. */
+  .video.ad :global(iframe) {
+    pointer-events: auto;
+  }
 
   .title-card {
     position: absolute;
@@ -164,12 +208,16 @@
   }
 
   .band {
+    pointer-events: none;
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
     padding: 6vh 4vw 6vh;
     display: grid;
+    /* minmax(0, 1fr): the column stays the screen's width however long the
+       line, so fitText can see that a long line is too wide. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 2.2rem auto auto;
     justify-items: center;
     gap: 1.2vh;
@@ -179,6 +227,7 @@
   .current,
   .next {
     width: 100%;
+    min-width: 0;
     text-align: center;
     white-space: nowrap;
   }
@@ -210,7 +259,7 @@
     position: absolute;
     inset: 0;
     color: var(--sweep);
-    clip-path: inset(-0.3em calc((1 - var(--p)) * 100%) -0.3em -0.1em);
+    clip-path: inset(-0.3em calc(100% - var(--x)) -0.3em -0.15em);
     text-shadow: 0 0 0.35em rgba(255, 204, 26, 0.45);
   }
 
