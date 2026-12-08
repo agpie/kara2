@@ -101,7 +101,12 @@ export class Party {
     this.songs = new Map(songs.map((s) => [s.id, s]));
     const raw = await get(KEY).catch(() => undefined);
     const parsed = SavedParty.safeParse(raw);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      // A first visit (or unreadable data): save at once, so the new room
+      // code survives a reload and phones that joined can find the laptop again.
+      this.#changed();
+      return;
+    }
     const saved = parsed.data;
     const known = (e: QueueEntry) => this.songs.has(e.songId);
 
@@ -111,6 +116,7 @@ export class Party {
     this.held = saved.held;
     this.fixes = saved.fixes;
     if (saved.roomCode) this.roomCode = saved.roomCode;
+    else this.#changed(); // saved before room codes existed: keep the new one
     this.version = saved.version;
     if (saved.current && known(saved.current.entry)) {
       this.resume = { entry: saved.current.entry, position: saved.current.position };
