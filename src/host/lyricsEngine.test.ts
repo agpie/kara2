@@ -130,3 +130,16 @@ test('no chorus when nothing repeats', () => {
   assert.equal(chorusStart([[1, 'a b'], [2, 'c d'], [3, 'e f'], [4, 'g h']]), null);
   assert.equal(chorusStart([]), null);
 });
+
+test('a short ad-lib repeated more often does not beat the real hook', () => {
+  const song: TimedLine[] = [
+    [5, 'Intro words here'],
+    [20, 'Woo'], [22, 'The real hook line goes here'], [26, 'Woo'],
+    [40, 'A verse line'], [44, 'Woo'],
+    [60, 'The real hook line goes here'], [64, 'Woo'],
+    [80, 'The real hook line goes here'], [84, 'Woo'],
+  ];
+  // "Woo" is sung 5 times but is one word; the hook (3 x 6 words) wins, and
+  // the outro starts on the "Woo" just before it.
+  assert.equal(chorusStart(song), 20);
+});

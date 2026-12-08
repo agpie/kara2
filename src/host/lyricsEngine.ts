@@ -171,37 +171,44 @@ const normalise = (text: string) =>
     .trim();
 
 /**
- * Where the chorus starts, in lyric seconds: the most-repeated sung line is
- * taken as the hook, and the chorus as the run of repeated lines leading up
- * to its first full occurrence (skipping one in the opening 10%, which is
- * usually an intro). Null when no line repeats.
+ * Where the chorus starts, in lyric seconds, for the outro between songs.
+ *
+ * The hook is the repeated line that scores highest on repeats × words
+ * (only lines sung 3 or more times count, when there are any, so a short
+ * ad-lib can't win). Its first full occurrence, skipping the opening 10%
+ * (usually an intro), is the chorus; the outro starts up to two repeated
+ * lines earlier, so it builds into the hook rather than starting on it.
+ * Null when no line repeats.
+ *
+ * Checked by hand against the first five songs: each starts in or just
+ * before its chorus and reaches the hook within about 6 s.
  */
 export function chorusStart(lines: TimedLine[]): number | null {
-  const sungLines = lines
-    .map(([t, text], i) => ({ t, key: normalise(text), i }))
-    .filter((l) => l.key.length > 0);
+  const sungLines = lines.map(([t, text]) => ({ t, key: normalise(text) })).filter((l) => l.key.length > 0);
   if (sungLines.length < 4) return null;
 
   const counts = new Map<string, number>();
   for (const l of sungLines) counts.set(l.key, (counts.get(l.key) ?? 0) + 1);
+  const floor = [...counts.values()].some((n) => n >= 3) ? 3 : 2;
+
   let hook = '';
-  let best = 1;
+  let best = 0;
   for (const [key, n] of counts) {
-    if (n > best || (n === best && key.length > hook.length)) {
+    if (n < floor) continue;
+    const score = n * key.split(' ').length;
+    if (score > best) {
       hook = key;
-      best = n;
+      best = score;
     }
   }
-  if (best < 2) return null;
+  if (!hook) return null;
 
   const end = sungLines[sungLines.length - 1]!.t;
   const occurrences = sungLines.filter((l) => l.key === hook);
   const first = occurrences.find((l) => l.t >= end * 0.1) ?? occurrences[0]!;
 
-  // Step back over the repeated lines just before the hook (the chorus's start),
-  // at most four lines and never across a long pause.
   let at = sungLines.indexOf(first);
-  for (let steps = 0; steps < 4 && at > 0; steps++) {
+  for (let steps = 0; steps < 2 && at > 0; steps++) {
     const before = sungLines[at - 1]!;
     if ((counts.get(before.key) ?? 0) < 2) break;
     if (sungLines[at]!.t - before.t > 8) break;
