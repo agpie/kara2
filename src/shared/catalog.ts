@@ -1,8 +1,9 @@
 /**
  * Loads the built songbook in the browser. Paths are relative to the site's
  * base (/kara2/), so the same code works in `npm run dev` and on Pages.
+ * Lyrics are not here: the host fetches them from LRCLIB (see lrc.ts).
  */
-import { CatalogIndex, LyricsFile } from './schema.ts';
+import { CatalogIndex, PlayFile } from './schema.ts';
 
 const base = import.meta.env.BASE_URL;
 
@@ -16,6 +17,6 @@ export async function loadIndex(): Promise<CatalogIndex> {
   return CatalogIndex.parse(await getJson('data/index.json'));
 }
 
-export async function loadLyrics(songId: string): Promise<LyricsFile> {
-  return LyricsFile.parse(await getJson(`data/lyrics/${encodeURIComponent(songId)}.json`));
+export async function loadPlayFile(songId: string): Promise<PlayFile> {
+  return PlayFile.parse(await getJson(`data/songs/${encodeURIComponent(songId)}.json`));
 }

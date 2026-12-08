@@ -3,7 +3,11 @@
  *
  *   catalog/songs/<id>.json   SongFile     one per song, written by hand or by add-songs
  *   data/index.json           CatalogIndex the whole songbook, small, loaded at start
- *   data/lyrics/<id>.json     LyricsFile   one per song, loaded when the song is queued
+ *   data/songs/<id>.json      PlayFile     one per song, loaded by the host when queued
+ *
+ * No lyrics are stored anywhere in the repo or the site. The host fetches
+ * them from LRCLIB by `lrcId` when a song is queued (see lrc.ts); the song
+ * file keeps only a fingerprint of them and, for duets, who sings each line.
  */
 import { z } from 'zod';
 
@@ -25,16 +29,13 @@ export const VideoId = z
 /** A calendar date, YYYY-MM-DD. */
 export const IsoDate = z.iso.date({ error: 'must be a date written YYYY-MM-DD' });
 
-/** Seconds into the video or the lyrics. */
-const Seconds = z.number().finite().nonnegative();
-
 /** A part's position in `parts`, counting from 0. */
 const PartIndex = z.number().int().nonnegative();
 
 /**
- * Who sings a line:
- *   0, 1, …      one part
- *   "all"        everyone
+ * Who sings one LRCLIB line:
+ *   0, 1, …            one part
+ *   "all"              everyone
  *   [[0, 0], [9, 1]]   split mid-line: from character 0 part 0 sings, from character 9 part 1
  */
 export const LinePart = z.union([
@@ -43,14 +44,14 @@ export const LinePart = z.union([
   z.array(z.tuple([z.number().int().nonnegative(), PartIndex])).min(1),
 ]);
 
-/** One lyric line: [start time in lyric seconds, text, optional part]. */
-export const LyricLine = z.union([
-  z.tuple([Seconds, z.string()]),
-  z.tuple([Seconds, z.string(), LinePart]),
-]);
-
 export const Part = z.strictObject({
   name: z.string().trim().min(1).max(40),
+});
+
+/** A fingerprint of the LRCLIB lyrics when the song was added. See lrc.ts. */
+export const LrcCheck = z.strictObject({
+  lines: z.number().int().positive(),
+  hash: z.string().regex(/^[0-9a-f]{16}$/, 'must be 16 lowercase hex characters'),
 });
 
 // ---------------------------------------------------------------- song file
@@ -62,23 +63,21 @@ const SongFileShape = z.strictObject({
   videoId: VideoId,
   /** Backup videos, tried in order when the main one won't play. */
   altVideoIds: z.array(VideoId).default([]),
-  /** The LRCLIB record the lyrics came from; null for lyrics written by hand. */
-  lrcId: z.number().int().positive().nullable(),
+  /** The LRCLIB record the lyrics are fetched from on the night. */
+  lrcId: z.number().int().positive(),
+  /** Fingerprint of that record when the song was added; null until it has been taken. */
+  lrcCheck: LrcCheck.nullable(),
   /** Seconds. Positive = lyrics later. Lyric time = video time − offset. */
   offset: z.number().finite().min(-60).max(60),
   /** Seconds into the video to stop at; null plays to the end of the video. */
   end: z.number().finite().positive().nullable(),
-  /** Track length in seconds, from LRCLIB. Null until the song is complete. */
+  /** Track length in seconds, from LRCLIB. Null until it has been filled in. */
   duration: z.number().finite().positive().nullable(),
   /** Named parts for duets and group songs; null for a solo song. */
   parts: z.array(Part).min(2).nullable(),
+  /** Who sings each LRCLIB line, in order, one entry per line; null for a solo song. */
+  lineParts: z.array(LinePart).nullable(),
   added: IsoDate,
-  lyrics: z.strictObject({
-    source: z.enum(['lrclib', 'manual']),
-    /** When the lyrics were saved; null until they have been. */
-    fetched: IsoDate.nullable(),
-    lines: z.array(LyricLine),
-  }),
 });
 
 /** Checks that need more than one field at a time. */
@@ -96,59 +95,61 @@ export const SongFile = SongFileShape.superRefine((song, ctx) => {
     issue(['end'], `is after the end of the track (${song.duration} s)`);
   }
 
-  const partCount = song.parts?.length ?? 0;
-  let previous = -Infinity;
+  // Parts and lineParts come together or not at all.
+  if (song.parts === null) {
+    if (song.lineParts !== null) issue(['lineParts'], 'is set, but the song has no "parts"');
+    return;
+  }
+  if (song.lineParts === null) {
+    issue(['lineParts'], 'is needed: the song has parts');
+    return;
+  }
+  if (song.lrcCheck === null) {
+    issue(['lrcCheck'], 'is needed for a duet, so a changed LRCLIB record can be spotted');
+  } else if (song.lineParts.length !== song.lrcCheck.lines) {
+    issue(
+      ['lineParts'],
+      `has ${song.lineParts.length} entries, but the lyrics have ${song.lrcCheck.lines} lines`,
+    );
+  }
 
-  song.lyrics.lines.forEach((line, i) => {
-    const [time, text, part] = line;
-    const at = ['lyrics', 'lines', i];
-
-    if (time < previous) issue(at, `starts at ${time} s, before the line above it (${previous} s)`);
-    previous = time;
-
-    if (part === undefined) {
-      if (partCount > 0) issue(at, 'needs a part: this song has parts');
-      return;
-    }
-    if (partCount === 0) {
-      issue(at, 'has a part, but the song has no "parts"');
-      return;
-    }
+  const partCount = song.parts.length;
+  song.lineParts.forEach((part, i) => {
+    const at = ['lineParts', i];
     if (part === 'all') return;
 
-    const parts = typeof part === 'number' ? [part] : part.map(([, p]) => p);
-    for (const p of parts) {
+    const used = typeof part === 'number' ? [part] : part.map(([, p]) => p);
+    for (const p of used) {
       if (p >= partCount) issue(at, `uses part ${p}, but there are only ${partCount} parts (0–${partCount - 1})`);
     }
 
+    // Split positions can only be checked against the text on the night.
     if (Array.isArray(part)) {
       if (part[0]?.[0] !== 0) issue(at, 'split must start at character 0');
       for (let k = 1; k < part.length; k++) {
         if (part[k]![0] <= part[k - 1]![0]) issue(at, 'split positions must increase');
       }
-      const last = part[part.length - 1]![0];
-      if (last >= text.length) issue(at, `split at character ${last} is past the end of the line`);
     }
   });
 });
 
 export type SongFile = z.infer<typeof SongFile>;
 export type SongFileInput = z.input<typeof SongFile>;
-export type LyricLine = z.infer<typeof LyricLine>;
 export type LinePart = z.infer<typeof LinePart>;
 export type Part = z.infer<typeof Part>;
+export type LrcCheck = z.infer<typeof LrcCheck>;
 
-/** A song file is complete when it has everything it needs to play on the night. */
+/** What a song file still lacks before it's fully ready; it can still be built. */
 export function missingForNight(song: SongFile): string[] {
   const missing: string[] = [];
-  if (song.lyrics.lines.length === 0) missing.push('lyrics');
+  if (song.lrcCheck === null) missing.push('lrcCheck');
   if (song.duration === null) missing.push('duration');
   return missing;
 }
 
 // ---------------------------------------------------------------- built files
 
-export const INDEX_FORMAT = 1;
+export const DATA_FORMAT = 2;
 
 /** One row of the songbook, as little as search and browsing need. */
 export const IndexEntry = z.strictObject({
@@ -163,25 +164,27 @@ export const IndexEntry = z.strictObject({
 });
 
 export const CatalogIndex = z.strictObject({
-  format: z.literal(INDEX_FORMAT),
+  format: z.literal(DATA_FORMAT),
   /** When the index was built (ISO date and time). */
   built: z.string(),
   count: z.number().int().nonnegative(),
   songs: z.array(IndexEntry),
 });
 
-/** Everything the host needs to play a queued song. */
-export const LyricsFile = z.strictObject({
-  format: z.literal(INDEX_FORMAT),
+/** Everything the host needs to play a queued song, apart from the lyrics themselves. */
+export const PlayFile = z.strictObject({
+  format: z.literal(DATA_FORMAT),
   id: SongId,
   videoId: VideoId,
   altVideoIds: z.array(VideoId),
+  lrcId: z.number().int().positive(),
+  lrcCheck: LrcCheck.nullable(),
   offset: z.number(),
   end: z.number().nullable(),
   parts: z.array(Part).nullable(),
-  lines: z.array(LyricLine),
+  lineParts: z.array(LinePart).nullable(),
 });
 
 export type IndexEntry = z.infer<typeof IndexEntry>;
 export type CatalogIndex = z.infer<typeof CatalogIndex>;
-export type LyricsFile = z.infer<typeof LyricsFile>;
+export type PlayFile = z.infer<typeof PlayFile>;

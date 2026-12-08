@@ -5,14 +5,11 @@
   "videoId": "tD4HCZe-tew",
   "altVideoIds": [],
   "lrcId": 35045222,
+  "lrcCheck": null,
   "offset": 1.5,
   "end": null,
   "duration": null,
   "parts": null,
-  "added": "2026-12-08",
-  "lyrics": {
-    "source": "lrclib",
-    "fetched": null,
-    "lines": []
-  }
+  "lineParts": null,
+  "added": "2026-12-08"
 }

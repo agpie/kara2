@@ -6,23 +6,26 @@
  *
  * Fails, and writes nothing, on a song file that doesn't match the schema, a
  * file whose name isn't its id, a duplicate id or a duplicate video id.
- * Songs that are valid but not ready for the night (no lyrics or duration
- * yet) are listed as warnings and still built.
+ * Songs that are valid but still missing their LRCLIB fingerprint or
+ * duration are listed as warnings and still built.
+ *
+ * No lyrics are read or written: the host fetches them from LRCLIB on the night.
  *
  * Writes:
- *   public/data/index.json          id, title, artist, length, parts, videoId for every song
- *   public/data/lyrics/<id>.json    lines, parts, offset, end and videos, loaded when queued
+ *   public/data/index.json        id, title, artist, length, parts, videoId for every song
+ *   public/data/songs/<id>.json   videos, lrcId, fingerprint, offset, end and duet parts,
+ *                                 loaded by the host when the song is queued
  */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  INDEX_FORMAT,
+  DATA_FORMAT,
   SongFile,
   missingForNight,
   type CatalogIndex,
   type IndexEntry,
-  type LyricsFile,
+  type PlayFile,
 } from '../src/shared/schema.ts';
 
 const root = resolve(fileURLToPath(import.meta.url), '../..');
@@ -67,7 +70,7 @@ for (const name of names) {
   }
 
   const missing = missingForNight(song);
-  if (missing.length > 0) warnings.push(`${song.id}: not ready for the night, no ${missing.join(' or ')} yet`);
+  if (missing.length > 0) warnings.push(`${song.id}: no ${missing.join(' or ')} yet`);
 
   songs.push(song);
 }
@@ -116,7 +119,7 @@ const byTitle = (a: SongFile, b: SongFile) =>
 songs.sort(byTitle);
 
 const index: CatalogIndex = {
-  format: INDEX_FORMAT,
+  format: DATA_FORMAT,
   built: new Date().toISOString(),
   count: songs.length,
   songs: songs.map(
@@ -131,30 +134,32 @@ const index: CatalogIndex = {
   ),
 };
 
-// Start from empty so a deleted song leaves no lyrics file behind.
+// Start from empty so a deleted song leaves no file behind.
 await rm(outDir, { recursive: true, force: true });
-await mkdir(join(outDir, 'lyrics'), { recursive: true });
+await mkdir(join(outDir, 'songs'), { recursive: true });
 
 await writeFile(join(outDir, 'index.json'), JSON.stringify(index));
 
 for (const song of songs) {
-  const lyrics: LyricsFile = {
-    format: INDEX_FORMAT,
+  const play: PlayFile = {
+    format: DATA_FORMAT,
     id: song.id,
     videoId: song.videoId,
     altVideoIds: song.altVideoIds,
+    lrcId: song.lrcId,
+    lrcCheck: song.lrcCheck,
     offset: song.offset,
     end: song.end,
     parts: song.parts,
-    lines: song.lyrics.lines,
+    lineParts: song.lineParts,
   };
-  await writeFile(join(outDir, 'lyrics', `${song.id}.json`), JSON.stringify(lyrics));
+  await writeFile(join(outDir, 'songs', `${song.id}.json`), JSON.stringify(play));
 }
 
-const ready = songs.length - warnings.length;
+const complete = songs.length - warnings.length;
 console.log(
   `✓ ${songs.length} ${plural(songs.length, 'song')} built into ${rel(outDir)}/ ` +
-    `(${ready} ready for the night).`,
+    `(${complete} complete).`,
 );
 
 // ---------------------------------------------------------------- helpers
