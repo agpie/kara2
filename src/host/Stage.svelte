@@ -3,7 +3,7 @@
   // along the bottom, classic karaoke style. The lyrics follow the video's
   // own clock, redrawn every frame.
   import { onMount } from 'svelte';
-  import { fitText } from './fitText.ts';
+  import { Fitter } from './fitText.ts';
   import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
 
@@ -21,6 +21,10 @@
   /** How far the sweep has got across the current line, in px. */
   let sweepX = $state(0);
   let baseEl = $state<HTMLSpanElement>();
+  let lineEl = $state<HTMLSpanElement>();
+  let nextEl = $state<HTMLSpanElement>();
+  const fitCurrent = new Fitter();
+  const fitNext = new Fitter();
 
   // Where each character boundary of the current line sits, in px from its
   // left edge, re-measured when the text or its fitted size changes.
@@ -72,6 +76,10 @@
       const t = playback.started && !playback.adPlaying ? playback.lyricTime() : -Infinity;
       if (playback.song && lines.length) frame = frameAt(lines, t);
       else if (frame !== NONE) frame = NONE;
+      // Runs after the last frame's text reached the screen: fit long lines,
+      // then measure where each letter sits for the sweep.
+      fitNext.fit(nextEl);
+      if (fitCurrent.fit(lineEl)) measuredText = '';
       if (baseEl && (frame.kind === 'line' || frame.kind === 'gap')) {
         if (baseEl.textContent !== measuredText || baseEl.offsetWidth !== measuredWidth) measure(baseEl);
         sweepX = sweepPx(measuredText, frame.progress);
@@ -114,8 +122,8 @@
 
       <div class="current">
         {#if frame.kind === 'line' || frame.kind === 'gap'}
-          <!-- style:--x, not style="…": a whole style attribute would wipe fitText's font size every frame -->
-          <span class="line" style:--x="{sweepX}px" use:fitText={current}>
+          <!-- style:--x, not style="…": a whole style attribute would wipe the fitted font size every frame -->
+          <span class="line" style:--x="{sweepX}px" bind:this={lineEl}>
             <span class="base" bind:this={baseEl}>{current}</span>
             <span class="fill" aria-hidden="true">{current}</span>
           </span>
@@ -128,7 +136,7 @@
 
       <div class="next">
         {#if upcoming && frame.kind !== 'outro'}
-          <span class="line" use:fitText={upcoming}>{upcoming}</span>
+          <span class="line" bind:this={nextEl}>{upcoming}</span>
         {/if}
       </div>
     </div>
