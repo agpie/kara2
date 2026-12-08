@@ -9,6 +9,7 @@
   import type { Playback } from './playback.svelte.ts';
   import type { IndexEntry } from '../shared/schema.ts';
   import JoinQR from '../shared/JoinQR.svelte';
+  import { colourOf, lastWho, nameOf, segmentsOf, tagged, type Segment, type Who } from '../shared/duet.ts';
 
   interface Props {
     playback: Playback;
@@ -41,23 +42,28 @@
   let edges: number[] = [];
   let measuredText = '';
   let measuredWidth = -1;
+  let measuredSegments: unknown = null;
 
   function measure(el: HTMLSpanElement) {
-    const node = el.firstChild;
     const width = el.offsetWidth;
     measuredText = el.textContent ?? '';
     measuredWidth = width;
     edges = [];
-    if (!node || node.nodeType !== Node.TEXT_NODE) return;
     const left = el.getBoundingClientRect().left;
     const range = document.createRange();
-    const length = node.textContent?.length ?? 0;
-    for (let i = 0; i < length; i++) {
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      edges.push(range.getBoundingClientRect().left - left);
+    // Every text node in order: a duet line is split into coloured spans.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const length = node.textContent?.length ?? 0;
+      for (let i = 0; i < length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        edges.push(range.getBoundingClientRect().left - left);
+      }
     }
     edges.push(el.getBoundingClientRect().width);
+    measuredSegments = currentSegments;
+    tagXs = (currentSegments ?? []).map((seg) => edges[seg.start] ?? 0);
   }
 
   function sweepPx(text: string, progress: number): number {
@@ -72,6 +78,36 @@
   const lines = $derived(playback.lyrics?.lines ?? []);
   const current = $derived(frame.index >= 0 ? (lines[frame.index]?.[1] ?? '') : '');
   const upcoming = $derived(frame.next >= 0 ? (lines[frame.next]?.[1] ?? '') : '');
+
+  // Duets: each part in its own colour, with a name tag where the singer
+  // changes. Off if the lyrics on LRCLIB have changed since the split was
+  // made (the split may no longer line up).
+  const duet = $derived.by(() => {
+    const play = playback.song?.play;
+    if (!play?.parts || !play.lineParts || playback.lyricsChanged) return null;
+    if (play.lineParts.length !== lines.length) return null;
+    return { parts: play.parts, lineParts: play.lineParts };
+  });
+  /** Who sang last before line `i` (the nearest line with words). */
+  function whoBefore(i: number): Who | null {
+    if (!duet) return null;
+    for (let k = i - 1; k >= 0; k--) if (lines[k]?.[1].trim()) return lastWho(duet.lineParts[k]);
+    return null;
+  }
+  const currentSegments = $derived<Segment[] | null>(
+    duet && frame.index >= 0 ? segmentsOf(current, duet.lineParts[frame.index]) : null,
+  );
+  const currentTags = $derived(currentSegments ? tagged(currentSegments, whoBefore(frame.index)) : []);
+  const nextSegments = $derived<Segment[] | null>(
+    duet && frame.next >= 0 ? segmentsOf(upcoming, duet.lineParts[frame.next]) : null,
+  );
+  const nextTag = $derived.by(() => {
+    if (!duet || !nextSegments?.length) return null;
+    const first = nextSegments[0]!.who;
+    return first !== whoBefore(frame.next) ? first : null;
+  });
+  /** Where each name tag sits over the current line, in px (from the measured letters). */
+  let tagXs = $state<number[]>([]);
   // The splash covers the video from the moment a song is picked until the
   // song itself plays: through loading, buffering and a blocked ad. A real
   // ad is never covered (YouTube's terms), so the splash steps aside for it.
@@ -95,7 +131,13 @@
       fitNext.fit(nextEl);
       if (fitCurrent.fit(lineEl)) measuredText = '';
       if (baseEl && (frame.kind === 'line' || frame.kind === 'gap')) {
-        if (baseEl.textContent !== measuredText || baseEl.offsetWidth !== measuredWidth) measure(baseEl);
+        if (
+          baseEl.textContent !== measuredText ||
+          baseEl.offsetWidth !== measuredWidth ||
+          currentSegments !== measuredSegments
+        ) {
+          measure(baseEl);
+        }
         sweepX = sweepPx(measuredText, frame.progress);
       }
       raf = requestAnimationFrame(draw);
@@ -137,8 +179,17 @@
       <div class="current">
         {#if frame.kind === 'line' || frame.kind === 'gap'}
           <!-- style:--x, not style="…": a whole style attribute would wipe the fitted font size every frame -->
-          <span class="line" style:--x="{sweepX}px" bind:this={lineEl}>
-            <span class="base" bind:this={baseEl}>{current}</span>
+          <span class="line" class:duet={!!currentSegments} style:--x="{sweepX}px" bind:this={lineEl}>
+            {#if currentSegments && duet}
+              {#each currentSegments as seg, i (i)}
+                {#if currentTags[i]}
+                  <span class="tag" style:left="{tagXs[i] ?? 0}px" style:background={colourOf(seg.who)}>{nameOf(seg.who, duet.parts)}</span>
+                {/if}
+              {/each}
+              <span class="base" bind:this={baseEl}>{#each currentSegments as seg, i (i)}<span style:color={colourOf(seg.who)}>{current.slice(seg.start, seg.end)}</span>{/each}</span>
+            {:else}
+              <span class="base" bind:this={baseEl}>{current}</span>
+            {/if}
             <span class="fill" aria-hidden="true">{current}</span>
           </span>
         {:else if frame.kind === 'instrumental'}
@@ -150,7 +201,11 @@
 
       <div class="next">
         {#if upcoming && frame.kind !== 'outro'}
-          <span class="line" bind:this={nextEl}>{upcoming}</span>
+          {#if nextSegments && duet}
+            <span class="line duet-next" bind:this={nextEl}>{#if nextTag !== null}<span class="next-name" style:color={colourOf(nextTag)}>{nameOf(nextTag, duet.parts)} · </span>{/if}{#each nextSegments as seg, i (i)}<span style:color={colourOf(seg.who)}>{upcoming.slice(seg.start, seg.end)}</span>{/each}</span>
+          {:else}
+            <span class="line" bind:this={nextEl}>{upcoming}</span>
+          {/if}
         {/if}
       </div>
     </div>
@@ -413,6 +468,33 @@
     color: var(--sweep);
     clip-path: inset(-0.3em calc(100% - var(--x)) -0.3em -0.15em);
     text-shadow: 0 0 0.35em rgba(255, 204, 26, 0.45);
+  }
+
+  /* Duets: the letters carry the part's colour; the sweep fills them white. */
+  .line.duet .fill {
+    color: #fff;
+    text-shadow: 0 0 0.35em rgba(255, 255, 255, 0.45);
+  }
+  .tag {
+    position: absolute;
+    top: -0.15em;
+    transform: translateY(-100%);
+    padding: 0.08em 0.45em;
+    border-radius: 0.3em;
+    font-size: 0.3em;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #111;
+    white-space: nowrap;
+    -webkit-text-stroke: 0;
+    pointer-events: none;
+  }
+  .duet-next span {
+    opacity: 0.8;
+  }
+  .next-name {
+    font-size: 0.75em;
+    font-weight: 800;
   }
 
   .marker {

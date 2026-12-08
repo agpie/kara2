@@ -11,6 +11,8 @@
   import { Playback } from '../host/playback.svelte.ts';
   import Stage from '../host/Stage.svelte';
   import type { Bench } from './bench.svelte.ts';
+  import DuetEditor from './DuetEditor.svelte';
+  import type { LinePart, Part } from '../shared/schema.ts';
 
   interface Props {
     bench: Bench;
@@ -38,6 +40,8 @@
   let end = $state<number | null>(start.song.end);
   let lrcCheckValue = $state<LrcCheck | null>(start.song.lrcCheck);
   let duration = $state<number | null>(start.song.duration);
+  let parts = $state<Part[] | null>(start.song.parts ? structuredClone(start.song.parts) : null);
+  let lineParts = $state<LinePart[] | null>(start.song.lineParts ? structuredClone(start.song.lineParts) : null);
 
   // LRCLIB as it is now.
   let lines = $state.raw<TimedLine[]>([]);
@@ -78,6 +82,15 @@
     const e = end;
     if (playback.song) playback.song.play.end = e;
   });
+  // Parts too, so the preview shows the colours as they're assigned.
+  $effect(() => {
+    const p = parts ? $state.snapshot(parts) : null;
+    const lp = lineParts ? $state.snapshot(lineParts) : null;
+    if (playback.song) {
+      playback.song.play.parts = p;
+      playback.song.play.lineParts = lp;
+    }
+  });
 
   async function loadLyrics() {
     lyricsError = null;
@@ -112,8 +125,8 @@
       offset: Math.round(offset * 10) / 10,
       end,
       duration,
-      parts: initial.parts,
-      lineParts: initial.lineParts,
+      parts: parts ? $state.snapshot(parts).map((p) => ({ name: p.name.trim() || 'Part' })) : null,
+      lineParts: lineParts ? $state.snapshot(lineParts) : null,
       added: initial.added,
     };
   }
@@ -426,6 +439,15 @@
       </section>
     </div>
   </div>
+
+  <DuetEditor
+    {lines}
+    bind:parts
+    bind:lineParts
+    playingLine={previewing ? currentLine : -1}
+    {offset}
+    onJump={(i) => (previewing ? jumpTo(i) : startPreview().then(() => jumpTo(i)))}
+  />
 </div>
 
 <style>
