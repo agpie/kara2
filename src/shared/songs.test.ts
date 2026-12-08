@@ -43,6 +43,14 @@ const song: SongFile = SongFile.parse({
   added: '2026-12-08',
 });
 
+test('a song file accepts a split line that ends with everyone, and still rejects a missing part', () => {
+  const withAll = { ...song, lineParts: [0, 1, 'all', [[0, 0], [9, 'all']]] };
+  assert.ok(SongFile.safeParse(withAll).success);
+  assert.deepEqual(SongFile.parse(JSON.parse(formatSongFile(SongFile.parse(withAll)))).lineParts?.[3], [[0, 0], [9, 'all']]);
+  const badPart = { ...song, lineParts: [0, 1, 'all', [[0, 0], [9, 5]]] };
+  assert.ok(!SongFile.safeParse(badPart).success);
+});
+
 test('song files are written in a fixed, readable shape that parses back', () => {
   const text = formatSongFile(song);
   assert.deepEqual(SongFile.parse(JSON.parse(text)), song);

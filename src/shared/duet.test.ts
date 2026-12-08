@@ -57,3 +57,11 @@ test('colours, names and counts', () => {
     { who: 'all', lines: 1 },
   ]);
 });
+
+test('a split line can end with everyone', () => {
+  assert.deepEqual(segmentsOf('I sing then we all sing', [[0, 0], [12, 'all']]), [
+    { start: 0, end: 12, who: 0 },
+    { start: 12, end: 23, who: 'all' },
+  ]);
+  assert.equal(lastWho([[0, 1], [12, 'all']]), 'all');
+});

@@ -37,11 +37,12 @@ const PartIndex = z.number().int().nonnegative();
  *   0, 1, …            one part
  *   "all"              everyone
  *   [[0, 0], [9, 1]]   split mid-line: from character 0 part 0 sings, from character 9 part 1
+ *   [[0, 0], [9, "all"]]   …or everyone joins in for the rest of the line
  */
 export const LinePart = z.union([
   PartIndex,
   z.literal('all'),
-  z.array(z.tuple([z.number().int().nonnegative(), PartIndex])).min(1),
+  z.array(z.tuple([z.number().int().nonnegative(), z.union([PartIndex, z.literal('all')])])).min(1),
 ]);
 
 export const Part = z.strictObject({
@@ -118,7 +119,7 @@ export const SongFile = SongFileShape.superRefine((song, ctx) => {
     const at = ['lineParts', i];
     if (part === 'all') return;
 
-    const used = typeof part === 'number' ? [part] : part.map(([, p]) => p);
+    const used = typeof part === 'number' ? [part] : part.map(([, p]) => p).filter((p) => p !== 'all');
     for (const p of used) {
       if (p >= partCount) issue(at, `uses part ${p}, but there are only ${partCount} parts (0–${partCount - 1})`);
     }
