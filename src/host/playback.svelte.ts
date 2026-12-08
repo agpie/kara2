@@ -7,6 +7,7 @@ import { loadPlayFile } from '../shared/catalog.ts';
 import { videoChoices, type FixChange, type SongFix } from '../shared/fixes.ts';
 import type { IndexEntry, PlayFile } from '../shared/schema.ts';
 import { createClock, type VideoClock } from './clock.ts';
+import { chorusStart } from './lyricsEngine.ts';
 import { NoSyncedLyrics, getLyrics, matchesCheck, type SongLyrics } from './lyricsStore.ts';
 import { PlayerState, createPlayer, isUnplayable, type YTPlayer } from './youtube.ts';
 
@@ -19,6 +20,10 @@ export interface NowPlaying {
 }
 
 const FADE = 3; // s: volume fades over the last 3 s
+const QUICK_FADE_MS = 800; // skip and stop fade out this fast
+const OUTRO_FADE_IN_MS = 900;
+const OUTRO_FADE_OUT_MS = 1400;
+const OUTRO_GIVE_UP_MS = 3000; // the outro hasn't started by then (an ad?): leave it
 const SAMPLE_MS = 200; // how often the player is read
 const LYRICS_RETRY_MS = 10_000;
 const NOTICE_MS = 4_000;
@@ -46,6 +51,8 @@ export class Playback {
   notice = $state<string | null>(null);
   /** The video's own length, once the player knows it. */
   videoDuration = $state(0);
+  /** Between songs: the song that just ended, playing quietly from its chorus. */
+  outro = $state<{ title: string; artist: string } | null>(null);
   /** The video playing now, and the ones that can still be tried for this song, in order. */
   videoId = $state<string | null>(null);
   videos = $state<string[]>([]);
@@ -66,6 +73,11 @@ export class Playback {
   #songStarted = false; // the song itself (not an ad) has played
   #trusted = 0; // the last video time read while the song itself was on
   #loaded: string | null = null; // the video id last sent to the player
+  #leaving = false; // fading out before a skip or stop
+  #fadeTimer: ReturnType<typeof setInterval> | undefined;
+  #outroTimers: ReturnType<typeof setTimeout>[] = [];
+  /** The song that ended last, for the outro. */
+  #last: { entry: IndexEntry; lyrics: SongLyrics | null; offset: number; duration: number } | null = null;
   #earlyError: number | null = null; // an error before the play file arrived
 
   /** Creates the YouTube player inside `element`. Call once, after the Start click. */
@@ -120,6 +132,9 @@ export class Playback {
     const { fix } = options;
     const token = ++this.#token;
     clearTimeout(this.#retryTimer);
+    this.stopOutro();
+    clearInterval(this.#fadeTimer);
+    this.#leaving = false;
 
     this.song = null;
     this.picked = entry;
@@ -182,14 +197,53 @@ export class Playback {
     else this.#player.playVideo();
   }
 
-  /** Stops the song now and holds: nothing starts until the host says so. */
+  /** Stops the song, with a short fade, and holds: nothing starts until the host says so. */
   stop(): void {
-    this.#end('stopped');
+    this.#fadeOutThen('stopped');
   }
 
-  /** Ends the song now and moves on to the next one. */
+  /** Ends the song, with a short fade, and moves on to the next one. */
   skip(): void {
-    this.#end('skipped');
+    this.#fadeOutThen('skipped');
+  }
+
+  /**
+   * Between songs: plays the song that just ended from its chorus, quietly
+   * (half the volume), fading in, and fading out over the end of the gap.
+   * Rewinds the video still loaded rather than loading it again, so no new
+   * ad. The chorus is found from the lyrics; without repeats, a quarter of
+   * the way in.
+   */
+  playOutro(gapMs: number): void {
+    const last = this.#last;
+    const player = this.#player;
+    if (!last || !player || gapMs < OUTRO_FADE_IN_MS + OUTRO_FADE_OUT_MS) return;
+    const chorus = last.lyrics ? chorusStart(last.lyrics.lines) : null;
+    const length = last.duration || last.entry.length || 0;
+    let at = chorus !== null ? chorus + last.offset - 0.5 : length * 0.25;
+    if (!(at > 0)) at = 30;
+
+    this.outro = { title: last.entry.title, artist: last.entry.artist };
+    this.#setVolume(0);
+    player.seekTo(at, true);
+    player.playVideo();
+    this.#fadeTo(Math.round(this.volume / 2), OUTRO_FADE_IN_MS);
+    this.#outroTimers = [
+      setTimeout(() => this.#fadeTo(0, OUTRO_FADE_OUT_MS), Math.max(0, gapMs - OUTRO_FADE_OUT_MS)),
+      setTimeout(() => {
+        if (this.outro && player.getPlayerState() !== PlayerState.PLAYING) this.stopOutro();
+      }, OUTRO_GIVE_UP_MS),
+    ];
+  }
+
+  /** Ends the outro, if one is playing. */
+  stopOutro(): void {
+    for (const timer of this.#outroTimers) clearTimeout(timer);
+    this.#outroTimers = [];
+    if (!this.outro) return;
+    clearInterval(this.#fadeTimer);
+    this.outro = null;
+    this.#player?.stopVideo();
   }
 
   /** Moves the lyrics later (+) or earlier (−) for this song, and keeps it as tonight's fix. */
@@ -252,6 +306,8 @@ export class Playback {
   }
 
   destroy(): void {
+    this.stopOutro();
+    clearInterval(this.#fadeTimer);
     clearInterval(this.#sampler);
     clearTimeout(this.#retryTimer);
     clearTimeout(this.#noticeTimer);
@@ -293,7 +349,7 @@ export class Playback {
     const player = this.#player;
     if (!player || !this.#clock) return;
     this.#clock.sample();
-    if (!this.song || this.#ending) return;
+    if (!this.song || this.#ending || this.#leaving) return;
 
     const state = player.getPlayerState();
     const ad = state === PlayerState.UNSTARTED && (player.getCurrentTime() || 0) > 0.3;
@@ -312,6 +368,7 @@ export class Playback {
   }
 
   #onState(state: number): void {
+    if (this.outro) return; // the outro is not a song: leave the song's state alone
     this.playing = state === PlayerState.PLAYING;
     this.buffering = state === PlayerState.BUFFERING;
     this.paused = state === PlayerState.PAUSED;
@@ -374,9 +431,17 @@ export class Playback {
     const song = this.song;
     if (!song || this.#ending) return;
     this.#ending = true;
+    this.#leaving = false;
     this.#token++;
     clearTimeout(this.#retryTimer);
-    this.#player?.stopVideo();
+    clearInterval(this.#fadeTimer);
+    // Keep the video loaded after a song that played, for the outro.
+    this.#last =
+      reason === 'finished' || reason === 'skipped'
+        ? { entry: song.entry, lyrics: this.lyrics, offset: this.offset, duration: this.videoDuration }
+        : null;
+    if (this.#last) this.#player?.pauseVideo();
+    else this.#player?.stopVideo();
     this.song = null;
     this.picked = null;
     this.lyrics = null;
@@ -388,6 +453,33 @@ export class Playback {
     this.videos = [];
     this.#loaded = null;
     this.onEnded(song, reason);
+  }
+
+  /** Fades the volume to `target` over `ms`, then calls `done`. */
+  #fadeTo(target: number, ms: number, done?: () => void): void {
+    clearInterval(this.#fadeTimer);
+    const from = this.#applied < 0 ? this.volume : this.#applied;
+    const steps = Math.max(1, Math.round(ms / 40));
+    let i = 0;
+    this.#fadeTimer = setInterval(() => {
+      i++;
+      this.#setVolume(from + ((target - from) * i) / steps);
+      if (i >= steps) {
+        clearInterval(this.#fadeTimer);
+        done?.();
+      }
+    }, 40);
+  }
+
+  /** Skip and stop: fade out quickly, then end. Straight away if nothing is audible. */
+  #fadeOutThen(reason: EndReason): void {
+    if (!this.song || this.#ending || this.#leaving) return;
+    if (!this.playing) {
+      this.#end(reason);
+      return;
+    }
+    this.#leaving = true;
+    this.#fadeTo(0, QUICK_FADE_MS, () => this.#end(reason));
   }
 
   #setVolume(volume: number): void {

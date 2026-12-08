@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { charWeights, frameAt, lineAt, sungLength, sweepIndex } from './lyricsEngine.ts';
+import { charWeights, chorusStart, frameAt, lineAt, sungLength, sweepIndex } from './lyricsEngine.ts';
 import type { TimedLine } from '../shared/lrc.ts';
 
 // Made-up lines: a 10 s intro, two close lines, a long instrumental, a pause, the end.
@@ -105,4 +105,28 @@ test('the sweep never leaves the line', () => {
     assert.ok(i >= 0 && i <= 32);
   }
   assert.equal(sweepIndex('', 0.5), 0);
+});
+
+test('the chorus starts at the run of repeated lines before the hook', () => {
+  // Made-up song: verse, chorus (two lines, the second is the hook), verse, chorus, chorus.
+  const song: TimedLine[] = [
+    [10, 'Verse one line a'], [14, 'Verse one line b'],
+    [20, 'This is the chorus start'], [24, 'Sing the hook'],
+    [30, 'Verse two line a'], [34, 'Verse two line b'],
+    [40, 'This is the chorus start'], [44, 'Sing the hook!'],
+    [50, 'This is the chorus start'], [54, 'Sing the hook'],
+  ];
+  assert.equal(chorusStart(song), 20);
+});
+
+test('a hook sung in the first 10% (an intro) is skipped', () => {
+  const song: TimedLine[] = [
+    [2, 'Oh yeah'], [12, 'Verse'], [20, 'Something else'], [40, 'Oh yeah'], [80, 'More verse'], [100, 'Oh yeah'],
+  ];
+  assert.equal(chorusStart(song), 40);
+});
+
+test('no chorus when nothing repeats', () => {
+  assert.equal(chorusStart([[1, 'a b'], [2, 'c d'], [3, 'e f'], [4, 'g h']]), null);
+  assert.equal(chorusStart([]), null);
 });

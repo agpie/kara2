@@ -355,6 +355,7 @@ export class Party {
         this.gapEndsAt = Date.now() + ms;
         clearTimeout(this.#gapTimer);
         this.#gapTimer = setTimeout(() => this.startNext(), ms);
+        if (how === 'finished' || how === 'skipped') this.#playback.playOutro(ms);
         break;
       }
     }
@@ -363,6 +364,7 @@ export class Party {
 
   #toIdle(): void {
     clearTimeout(this.#gapTimer);
+    this.#playback.stopOutro();
     this.phase = 'idle';
     this.gapEndsAt = 0;
   }

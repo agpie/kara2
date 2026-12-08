@@ -197,7 +197,7 @@
   <div class="host" class:quiet={!mouseAwake && !drawerOpen}>
     <Stage {playback} next={party.next} {joinUrl} code={party.roomCode} {debug} />
     {#if showCard}
-      <UpNext {party} {joinUrl} />
+      <UpNext {party} {joinUrl} outro={playback.outro} />
     {/if}
     {#if mouseAwake && !drawerOpen}
       <button class="controls" onclick={() => openDrawer()}>☰ Controls <kbd>Esc</kbd></button>

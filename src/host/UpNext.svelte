@@ -9,8 +9,10 @@
   interface Props {
     party: Party;
     joinUrl: string | null;
+    /** The song that just ended, playing quietly behind the card. */
+    outro?: { title: string; artist: string } | null;
   }
-  let { party, joinUrl }: Props = $props();
+  let { party, joinUrl, outro = null }: Props = $props();
 
   let now = $state(Date.now());
   onMount(() => {
@@ -26,8 +28,8 @@
   const later = $derived(party.queue.slice(1, 4).map((e) => party.song(e.songId)).filter((s) => s !== undefined));
 </script>
 
-<div class="card">
-  {#if next}
+<div class="card" class:see-through={outro !== null}>
+  {#if next && !outro}
     <div class="bg" style:background-image="url(https://i.ytimg.com/vi/{next.videoId}/hqdefault.jpg)"></div>
   {/if}
 
@@ -43,6 +45,7 @@
 
   <div class="content">
     {#if next}
+      {#if outro}<div class="just">Just played · {outro.title}</div>{/if}
       <div class="label">Up next</div>
       <div class="title">{next.title}</div>
       <div class="artist">{next.artist}</div>
@@ -80,6 +83,16 @@
     place-items: center;
     background: radial-gradient(circle at 50% 40%, #1d1636, #07070c 70%);
     overflow: hidden;
+  }
+  /* During the outro the last song's video shows through, dimmed. */
+  .card.see-through {
+    background: radial-gradient(circle at 50% 45%, rgba(10, 8, 20, 0.55), rgba(5, 5, 10, 0.88) 75%);
+    transition: background 0.6s;
+  }
+  .just {
+    margin-bottom: 2vh;
+    font-size: clamp(0.8rem, min(1.3vw, 2.3vh), 1.2rem);
+    color: #c0c0d0;
   }
   .bg {
     position: absolute;

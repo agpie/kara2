@@ -151,7 +151,7 @@
 </script>
 
 <div class="stage" class:contained>
-  <div class="video" class:hidden={!playback.song} class:ad={playback.adPlaying}>
+  <div class="video" class:hidden={!playback.song && !playback.outro} class:ad={playback.adPlaying}>
     <div bind:this={videoHost}></div>
   </div>
 

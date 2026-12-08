@@ -158,3 +158,54 @@ export function charWeights(text: string): number[] {
   }
   return weights;
 }
+
+// ---------------------------------------------------------------- the chorus
+
+const normalise = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Where the chorus starts, in lyric seconds: the most-repeated sung line is
+ * taken as the hook, and the chorus as the run of repeated lines leading up
+ * to its first full occurrence (skipping one in the opening 10%, which is
+ * usually an intro). Null when no line repeats.
+ */
+export function chorusStart(lines: TimedLine[]): number | null {
+  const sungLines = lines
+    .map(([t, text], i) => ({ t, key: normalise(text), i }))
+    .filter((l) => l.key.length > 0);
+  if (sungLines.length < 4) return null;
+
+  const counts = new Map<string, number>();
+  for (const l of sungLines) counts.set(l.key, (counts.get(l.key) ?? 0) + 1);
+  let hook = '';
+  let best = 1;
+  for (const [key, n] of counts) {
+    if (n > best || (n === best && key.length > hook.length)) {
+      hook = key;
+      best = n;
+    }
+  }
+  if (best < 2) return null;
+
+  const end = sungLines[sungLines.length - 1]!.t;
+  const occurrences = sungLines.filter((l) => l.key === hook);
+  const first = occurrences.find((l) => l.t >= end * 0.1) ?? occurrences[0]!;
+
+  // Step back over the repeated lines just before the hook (the chorus's start),
+  // at most four lines and never across a long pause.
+  let at = sungLines.indexOf(first);
+  for (let steps = 0; steps < 4 && at > 0; steps++) {
+    const before = sungLines[at - 1]!;
+    if ((counts.get(before.key) ?? 0) < 2) break;
+    if (sungLines[at]!.t - before.t > 8) break;
+    at--;
+  }
+  return sungLines[at]!.t;
+}
