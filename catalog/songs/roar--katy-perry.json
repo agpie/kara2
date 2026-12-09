@@ -1,0 +1,15 @@
+{
+  "id": "roar--katy-perry",
+  "title": "Roar",
+  "artist": "Katy Perry",
+  "videoId": "CevxZvSJLk8",
+  "altVideoIds": ["6nJuUdc2qNg","9VcDnWMOBtw"],
+  "lrcId": 700307,
+  "lrcCheck": { "lines": 60, "hash": "de30f913f0a0a3d2" },
+  "offset": 0,
+  "end": null,
+  "duration": 224,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "hello--adele",
+  "title": "Hello",
+  "artist": "Adele",
+  "videoId": "YQHsXMglC9A",
+  "altVideoIds": [],
+  "lrcId": 197097,
+  "lrcCheck": { "lines": 63, "hash": "bfe478c9d0bc5bbc" },
+  "offset": 0,
+  "end": null,
+  "duration": 296,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

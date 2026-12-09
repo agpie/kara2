@@ -1,0 +1,15 @@
+{
+  "id": "sucker--jonas-brothers",
+  "title": "Sucker",
+  "artist": "Jonas Brothers",
+  "videoId": "CnAmeh0-E-U",
+  "altVideoIds": ["73ouhDibImA"],
+  "lrcId": 3706538,
+  "lrcCheck": { "lines": 50, "hash": "f7112097681a9395" },
+  "offset": 0,
+  "end": null,
+  "duration": 180,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

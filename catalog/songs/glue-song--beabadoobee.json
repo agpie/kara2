@@ -1,0 +1,15 @@
+{
+  "id": "glue-song--beabadoobee",
+  "title": "Glue Song",
+  "artist": "beabadoobee",
+  "videoId": "y1cBhJLNNXU",
+  "altVideoIds": ["CSo0rfnWUQM"],
+  "lrcId": 2582427,
+  "lrcCheck": { "lines": 26, "hash": "eaee69dff00408f8" },
+  "offset": 0,
+  "end": null,
+  "duration": 135,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}
