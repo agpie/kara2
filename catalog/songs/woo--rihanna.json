@@ -1,0 +1,15 @@
+{
+  "id": "woo--rihanna",
+  "title": "Woo",
+  "artist": "Rihanna",
+  "videoId": "i0S40arGfCQ",
+  "altVideoIds": ["vftlITwtHak"],
+  "lrcId": 1050425,
+  "lrcCheck": { "lines": 58, "hash": "2decbe240982b851" },
+  "offset": 0,
+  "end": null,
+  "duration": 236,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

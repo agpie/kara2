@@ -1,0 +1,15 @@
+{
+  "id": "heart-attack--demi-lovato",
+  "title": "Heart Attack",
+  "artist": "Demi Lovato",
+  "videoId": "AByfaYcOm4A",
+  "altVideoIds": ["gffSt5AEzog"],
+  "lrcId": 579753,
+  "lrcCheck": { "lines": 55, "hash": "7bd22aab499d89d0" },
+  "offset": 0,
+  "end": null,
+  "duration": 211,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

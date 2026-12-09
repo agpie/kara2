@@ -1,0 +1,15 @@
+{
+  "id": "purple-rain--prince",
+  "title": "Purple Rain",
+  "artist": "Prince",
+  "videoId": "uW1UIDYmYyI",
+  "altVideoIds": ["347vCib_lMs"],
+  "lrcId": 126126,
+  "lrcCheck": { "lines": 46, "hash": "491ecec86f8d817e" },
+  "offset": 0,
+  "end": null,
+  "duration": 521,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}
