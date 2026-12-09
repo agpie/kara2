@@ -33,6 +33,8 @@
   let jumpedFor: string | null = null;
   let now = $state(0);
   let loadToken = 0;
+  /** What was handed to the player for this song, to play it again if it ends. */
+  let loaded: { entry: IndexEntry; play: PlayFile } | null = null;
 
   const lines = $derived(playback.lyrics?.lines ?? []);
   const firstIndex = $derived(lines.findIndex(([, text]) => text.trim() !== ''));
@@ -58,6 +60,8 @@
     const timer = setInterval(() => (now = playback.videoTime()), 150);
     playback.onEnded = (_song, reason) => {
       if (reason === 'unplayable') problem = "None of this song's videos would play. Open it in the editor to paste a new one.";
+      // Played to the end (or past it): load it again, ready for the next try.
+      else if (reason === 'finished') void replay();
     };
     void load();
     return () => clearInterval(timer);
@@ -87,6 +91,7 @@
     problem = null;
     jumpedFor = null;
     song = null;
+    loaded = null;
     const id = session.current;
     if (!id) {
       playback.stop();
@@ -129,6 +134,7 @@
         checked: s.checked,
         added: s.added,
       };
+      loaded = { entry, play };
       await playback.play(entry, { play });
       playback.offset = offset;
     } catch (e) {
@@ -136,16 +142,36 @@
     }
   }
 
+  /** Loads the song again after it ended; it goes to the first line once it plays. */
+  async function replay() {
+    if (!loaded || !song || loaded.play.id !== song.id) return;
+    jumpedFor = null;
+    await playback.play(loaded.entry, { play: { ...loaded.play, offset } });
+    playback.offset = offset;
+  }
+
   // ------------------------------------------------------------ trying offsets
 
+  /** True if lyric time `t` lands after the end of the video at this offset. */
+  function pastTheEnd(t: number): boolean {
+    return playback.videoDuration > 0 && t + offset > playback.videoDuration - 1;
+  }
+
   function toFirstLine() {
-    if (firstIndex < 0) return;
+    const first = lines[firstIndex];
+    if (!first) return;
+    if (pastTheEnd(first[0])) {
+      problem = `At ${signed(offset)} s the first line would come after the end of the video.`;
+      return;
+    }
+    problem = null;
     playback.seekToLine(firstIndex, INTRO_LEAD);
     if (!playback.playing) playback.toggle();
   }
 
   function toLaterLine() {
-    if (laterIndex < 0) return;
+    const later = lines[laterIndex];
+    if (!later || pastTheEnd(later[0])) return;
     playback.seekToLine(laterIndex, 3);
     if (!playback.playing) playback.toggle();
   }
