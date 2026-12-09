@@ -11,6 +11,10 @@ import { SongId } from './schema.ts';
 export const GAP_CHOICES = [0, 5, 10, 20, 30] as const;
 export type GapSeconds = (typeof GAP_CHOICES)[number];
 
+/** How long the title splash stays up before each song, at least. */
+export const SPLASH_CHOICES = [0, 3, 5, 10] as const;
+export type SplashSeconds = (typeof SPLASH_CHOICES)[number];
+
 /** The device id the laptop uses for songs it queues itself. */
 export const HOST_DEVICE = 'host';
 
@@ -33,10 +37,12 @@ export type HistoryEntry = z.infer<typeof HistoryEntry>;
 export const Settings = z.strictObject({
   gap: z.literal(GAP_CHOICES),
   volume: z.number().int().min(0).max(100),
+  /** Seconds the title splash stays up before each song (longer if there's an ad). */
+  splash: z.literal(SPLASH_CHOICES).default(3),
 });
 export type Settings = z.infer<typeof Settings>;
 
-export const DEFAULT_SETTINGS: Settings = { gap: 10, volume: 100 };
+export const DEFAULT_SETTINGS: Settings = { gap: 10, volume: 100, splash: 3 };
 
 /** What the laptop keeps in IndexedDB, saved after every change. */
 export const SavedParty = z.strictObject({

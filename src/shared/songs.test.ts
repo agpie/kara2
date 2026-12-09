@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyChange } from './fixes.ts';
 import { SongFile } from './schema.ts';
-import { SongsBundle, applyFixToSong, formatSongFile, parseVideoId, songFromPublished, songsBundleName } from './songs.ts';
+import { SongsBundle, applyFixToSong, formatSongFile, parseSeconds, parseVideoId, songFromPublished, songsBundleName } from './songs.ts';
 
 const ID = 'UqyT8IEBkvY';
 
@@ -40,7 +40,16 @@ const song: SongFile = SongFile.parse({
   duration: 200,
   parts: [{ name: 'A' }, { name: 'B' }],
   lineParts: [0, 1, 'all', [[0, 0], [9, 1]]],
+  checked: true,
   added: '2026-12-08',
+});
+
+test('offsets have no cap, and checked defaults to false', () => {
+  const longIntro = SongFile.parse({ ...song, offset: 75.3 });
+  assert.equal(longIntro.offset, 75.3);
+  const { checked: _, ...older } = song;
+  assert.equal(SongFile.parse(older).checked, false);
+  assert.match(formatSongFile(song), /"lineParts": \[[\s\S]*\],\n {2}"checked": true,\n {2}"added"/);
 });
 
 test('a song file accepts a split line that ends with everyone, and still rejects a missing part', () => {
@@ -62,9 +71,9 @@ test('song files are written in a fixed, readable shape that parses back', () =>
 });
 
 test('a song file comes back whole from the index row and play file', () => {
-  const entry = { id: song.id, title: song.title, artist: song.artist, length: 200, parts: 2, videoId: song.videoId };
+  const entry = { id: song.id, title: song.title, artist: song.artist, length: 200, parts: 2, videoId: song.videoId, checked: true };
   const play = {
-    format: 3 as const,
+    format: 4 as const,
     id: song.id,
     videoId: song.videoId,
     altVideoIds: song.altVideoIds,
@@ -75,6 +84,7 @@ test('a song file comes back whole from the index row and play file', () => {
     parts: song.parts,
     lineParts: song.lineParts,
     duration: song.duration,
+    checked: song.checked,
     added: song.added,
   };
   assert.deepEqual(songFromPublished(entry, play), song);
@@ -111,4 +121,17 @@ test('songs bundle shape and name', () => {
   assert.ok(SongsBundle.safeParse({ kind: 'kara2-songs', format: 1, created: 'x', songs: [song] }).success);
   assert.ok(!SongsBundle.safeParse({ kind: 'kara2-fixes', format: 1, created: 'x', songs: [] }).success);
   assert.equal(songsBundleName(new Date(2026, 0, 5)), 'kara2-songs-2026-01-05.json');
+});
+
+test('parseSeconds reads typed offsets', () => {
+  assert.equal(parseSeconds('62'), 62);
+  assert.equal(parseSeconds(' -1.5 '), -1.5);
+  assert.equal(parseSeconds('+4'), 4);
+  assert.equal(parseSeconds('1:02'), 62);
+  assert.equal(parseSeconds('1:02.5'), 62.5);
+  assert.equal(parseSeconds('-0:30'), -30);
+  assert.equal(parseSeconds('.5'), 0.5);
+  assert.equal(parseSeconds('0,7'), 0.7);
+  assert.equal(parseSeconds('125.04'), 125);
+  for (const bad of ['', 'abc', '1:75', '1:2:3', '--1', '5s']) assert.equal(parseSeconds(bad), null, bad);
 });

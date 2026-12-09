@@ -42,11 +42,15 @@ npm run build       # build the catalogue and the site into dist/
   "duration": 226,
   "parts": null,
   "lineParts": null,
+  "checked": true,
   "added": "2026-12-08"
 }
 ```
 
-- `offset`: seconds; positive = lyrics later.
+- `offset`: seconds, any size (a long music-video intro can need more than a minute);
+  positive = lyrics later.
+- `checked`: `true` once the owner has played it and the lyrics line up (and the parts are
+  done, for a duet). New songs start `false`; the workbench's Check tab goes through them.
 - `end`: seconds into the video to stop at, or `null` to play to the end.
 - `lrcId`: the LRCLIB record to fetch lyrics from. Every song needs synced lyrics on LRCLIB.
 - `lrcCheck`: a fingerprint of those lyrics when the song was added: the line count and a

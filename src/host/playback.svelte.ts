@@ -27,6 +27,8 @@ const OUTRO_GIVE_UP_MS = 3000; // the outro hasn't started by then (an ad?): lea
 const SAMPLE_MS = 200; // how often the player is read
 const LYRICS_RETRY_MS = 10_000;
 const NOTICE_MS = 4_000;
+/** Skip intro lands this many seconds before the first line. */
+export const INTRO_LEAD = 5;
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
@@ -56,6 +58,14 @@ export class Playback {
   /** The video playing now, and the ones that can still be tried for this song, in order. */
   videoId = $state<string | null>(null);
   videos = $state<string[]>([]);
+  /**
+   * Seconds the title splash stays up before every song, even when the video
+   * is ready sooner (the host's "Title screen" setting). Time spent on an ad
+   * doesn't count: the splash steps aside for ads.
+   */
+  splashSeconds = 0;
+  /** The video is ready but waits, paused, behind the splash. */
+  holding = $state(false);
 
   /** Called once each time a song stops playing, for whatever reason. */
   onEnded: (song: NowPlaying, reason: EndReason) => void = () => {};
@@ -79,6 +89,8 @@ export class Playback {
   /** The song that ended last, for the outro. */
   #last: { entry: IndexEntry; lyrics: SongLyrics | null; offset: number; duration: number } | null = null;
   #earlyError: number | null = null; // an error before the play file arrived
+  #holdLeft = 0; // ms of splash still owed before this song may play
+  #released = true; // the splash's time is up: the song may play
 
   /** Creates the YouTube player inside `element`. Call once, after the Start click. */
   async attach(element: HTMLElement): Promise<void> {
@@ -146,7 +158,10 @@ export class Playback {
     this.#ending = false;
     this.#earlyError = null;
     this.#loaded = null;
-    this.#setVolume(this.volume);
+    this.holding = false;
+    this.#holdLeft = this.splashSeconds * 1000;
+    this.#released = this.#holdLeft <= 0;
+    this.#setVolume(this.#released ? this.volume : 0);
 
     // Start the index's video at once, unless tonight's fix says to play
     // another; the play file, with the offset, backups and lyrics id,
@@ -248,11 +263,44 @@ export class Playback {
 
   /** Moves the lyrics later (+) or earlier (−) for this song, and keeps it as tonight's fix. */
   nudge(seconds: number): void {
+    this.setOffset(this.offset + seconds);
+  }
+
+  /** Sets the lyrics offset for this song to `seconds`, and keeps it as tonight's fix. */
+  setOffset(seconds: number): void {
     const song = this.song;
-    if (!song) return;
-    this.offset = round1(this.offset + seconds);
+    if (!song || !Number.isFinite(seconds)) return;
+    this.offset = round1(seconds);
     this.show(`Lyrics ${this.offset > 0 ? '+' : ''}${this.offset.toFixed(1)} s`);
     this.onFix(song.play.id, { offset: this.offset === song.play.offset ? null : this.offset });
+  }
+
+  /** When the first sung line starts, in lyric seconds; null without lyrics. */
+  firstLineAt(): number | null {
+    const first = this.lyrics?.lines.find(([, text]) => text.trim() !== '');
+    return first ? first[0] : null;
+  }
+
+  /** Seconds of intro left before the first line; null if the song isn't playing or has no lyrics. */
+  introLeft(): number | null {
+    const first = this.firstLineAt();
+    if (first === null || !this.song || !this.started || this.adPlaying) return null;
+    return first - this.lyricTime();
+  }
+
+  /** Skip intro: jumps to `lead` seconds before the first line, if that's ahead. */
+  skipIntro(lead = INTRO_LEAD): boolean {
+    const left = this.introLeft();
+    if (left === null || left <= lead + 1) return false;
+    this.seek(this.videoTime() + left - lead);
+    this.show('Skipped the intro');
+    return true;
+  }
+
+  /** Jumps to `lead` seconds before lyric line `index`, at the current offset. */
+  seekToLine(index: number, lead = INTRO_LEAD): void {
+    const line = this.lyrics?.lines[index];
+    if (line) this.seek(line[0] + this.offset - lead);
   }
 
   /** Puts the song file's own offset back. */
@@ -349,11 +397,22 @@ export class Playback {
     const player = this.#player;
     if (!player || !this.#clock) return;
     this.#clock.sample();
-    if (!this.song || this.#ending || this.#leaving) return;
+    if (this.#ending || this.#leaving) return;
 
     const state = player.getPlayerState();
     const ad = state === PlayerState.UNSTARTED && (player.getCurrentTime() || 0) > 0.3;
-    if (ad !== this.adPlaying) this.adPlaying = ad;
+    if (this.picked && ad !== this.adPlaying) this.adPlaying = ad;
+
+    // The splash owes its time first. It only counts while the splash is on
+    // screen (not during an ad), and the song stays silent meanwhile; an ad
+    // keeps its sound.
+    if (this.picked && !this.#released) {
+      this.#setVolume(ad ? this.volume : 0);
+      if (!ad) this.#holdLeft -= SAMPLE_MS;
+      if (this.#holdLeft <= 0) this.#release();
+      return;
+    }
+    if (!this.song) return;
 
     const stopAt = this.stopAt();
     if (stopAt === null) return;
@@ -369,6 +428,16 @@ export class Playback {
 
   #onState(state: number): void {
     if (this.outro) return; // the outro is not a song: leave the song's state alone
+    if (!this.#released && this.picked) {
+      // The song is ready before the splash's time is up: hold it, silent
+      // and paused at its start, until #release.
+      if (state === PlayerState.PLAYING) {
+        this.#setVolume(0);
+        this.#player?.pauseVideo();
+        this.holding = true;
+      }
+      return;
+    }
     this.playing = state === PlayerState.PLAYING;
     this.buffering = state === PlayerState.BUFFERING;
     this.paused = state === PlayerState.PAUSED;
@@ -414,6 +483,16 @@ export class Playback {
     }
   }
 
+  /** The splash's time is up: let the song play (from where it was held). */
+  #release(): void {
+    this.#released = true;
+    this.#setVolume(this.volume);
+    if (!this.holding) return;
+    this.holding = false;
+    this.#player?.seekTo(this.#trusted, true);
+    this.#player?.playVideo();
+  }
+
   /** Loads a video into the player; the lyrics wait until it's playing. */
   #load(videoId: string, startSeconds: number): void {
     this.#loaded = videoId;
@@ -432,6 +511,8 @@ export class Playback {
     if (!song || this.#ending) return;
     this.#ending = true;
     this.#leaving = false;
+    this.holding = false;
+    this.#released = true;
     this.#token++;
     clearTimeout(this.#retryTimer);
     clearInterval(this.#fadeTimer);

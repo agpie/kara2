@@ -55,6 +55,27 @@ export class Bench {
     return this.drafts.find((d) => d.song.id === id);
   }
 
+  /** Whether a song's timing has been checked: as it stands in the bundle, else as published. */
+  isChecked(id: string): boolean {
+    const draft = this.draft(id);
+    if (draft) return draft.song.checked;
+    return this.songs.get(id)?.checked ?? false;
+  }
+
+  /** Every song, published or in the bundle, that hasn't been checked, by title. */
+  uncheckedIds(): string[] {
+    const rows = new Map<string, { title: string; artist: string }>();
+    for (const s of this.songs.values()) rows.set(s.id, s);
+    for (const d of this.drafts) rows.set(d.song.id, d.song);
+    return [...rows.entries()]
+      .filter(([id]) => !this.isChecked(id))
+      .sort(([, a], [, b]) =>
+        a.title.localeCompare(b.title, 'en', { sensitivity: 'base', numeric: true }) ||
+        a.artist.localeCompare(b.artist, 'en', { sensitivity: 'base' }),
+      )
+      .map(([id]) => id);
+  }
+
   /** Video ids used by any song, published or in the bundle, except `exceptId`. */
   videosInUse(exceptId?: string): Map<string, string> {
     const owner = new Map<string, string>();
@@ -163,5 +184,39 @@ export class Bench {
   #save(): void {
     const saved = { drafts: $state.snapshot(this.drafts), fixes: $state.snapshot(this.fixes) };
     set(KEY, saved).catch((error) => console.warn('[kara2] could not save the workbench', error));
+  }
+}
+
+/**
+ * One run through the unchecked songs in the Check tab. Lives in the
+ * workbench, not the routine's view, so opening a song in the full editor
+ * and coming back picks up at the same song.
+ */
+export class CheckSession {
+  /** The songs to go through, in order, as they were when the run started. */
+  readonly ids: string[];
+  /** The song being checked now (= ids.length when the run is over). */
+  at = $state(0);
+  /** Songs marked as checked in this run. */
+  done = $state(0);
+
+  constructor(ids: string[]) {
+    this.ids = ids;
+  }
+
+  get current(): string | undefined {
+    return this.ids[this.at];
+  }
+
+  get finished(): boolean {
+    return this.at >= this.ids.length;
+  }
+
+  next(): void {
+    this.at = Math.min(this.ids.length, this.at + 1);
+  }
+
+  back(): void {
+    this.at = Math.max(0, this.at - 1);
   }
 }

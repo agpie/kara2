@@ -8,15 +8,18 @@
   import { songId } from '../shared/slug.ts';
   import { Songbook } from '../shared/songbook.ts';
   import type { FixResult } from '../shared/songs.ts';
-  import { Bench, type LoadedFix } from './bench.svelte.ts';
+  import { Bench, CheckSession, type LoadedFix } from './bench.svelte.ts';
+  import CheckRoutine from './CheckRoutine.svelte';
   import LrclibSearch from './LrclibSearch.svelte';
   import SongEditor from './SongEditor.svelte';
 
-  type Tab = 'add' | 'songbook' | 'fixes' | 'bundle';
+  type Tab = 'add' | 'check' | 'songbook' | 'fixes' | 'bundle';
 
   const bench = new Bench();
   let tab = $state<Tab>('add');
   let editing = $state<{ song: SongFile; isNew: boolean; key: number } | null>(null);
+  /** A run through the unchecked songs, kept while a song from it is open in the editor. */
+  let checking = $state<CheckSession | null>(null);
   let query = $state('');
   let notice = $state<string | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +30,10 @@
   const listed = $derived(query.trim() ? book.search(query, 200) : book.browse('title').flatMap((l) => l.songs));
   const existing = $derived(new Set([...bench.songs.values()].map((s) => `${s.title}|${s.artist}`.toLowerCase())));
   const pendingFixes = $derived(bench.fixes.filter((f) => f.status === 'pending'));
+  const unchecked = $derived.by(() => {
+    void bench.drafts;
+    return bench.loaded ? bench.uncheckedIds() : [];
+  });
 
   onMount(() => {
     void bench.load();
@@ -69,6 +76,7 @@
         duration: null,
         parts: null,
         lineParts: null,
+        checked: false,
         added: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
       },
       true,
@@ -86,7 +94,13 @@
   function done(saved: boolean) {
     const title = editing?.song.title;
     editing = null;
+    if (checking) return; // back to the check routine, at the same song
     if (saved) say(`${title} is in the bundle. Download it from the Bundle tab when you're done.`);
+  }
+
+  function startChecking() {
+    if (!unchecked.length) return;
+    checking = new CheckSession(unchecked);
   }
 
   async function loadFixes(event: Event) {
@@ -124,6 +138,9 @@
     {#if !editing}
       <nav class="tabs">
         <button class:on={tab === 'add'} onclick={() => (tab = 'add')}>Add a song</button>
+        <button class:on={tab === 'check'} onclick={() => (tab = 'check')}>
+          Check {#if unchecked.length}<span class="count warn">{unchecked.length}</span>{/if}
+        </button>
         <button class:on={tab === 'songbook'} onclick={() => (tab = 'songbook')}>Songbook <span class="count">{bench.songs.size}</span></button>
         <button class:on={tab === 'fixes'} onclick={() => (tab = 'fixes')}>
           Fixes {#if pendingFixes.length}<span class="count warn">{pendingFixes.length}</span>{/if}
@@ -156,6 +173,40 @@
         </ol>
         <LrclibSearch onPick={pick} {existing} />
       </section>
+    {:else if tab === 'check'}
+      {#if checking}
+        <CheckRoutine
+          {bench}
+          session={checking}
+          onEdit={(song) => edit(song, !bench.songs.has(song.id))}
+          onExit={() => {
+            const n = checking?.done ?? 0;
+            checking = null;
+            if (n) say(`${n} ${n === 1 ? 'song' : 'songs'} checked: they're in the bundle.`);
+          }}
+        />
+      {:else}
+        <section class="panel">
+          <h2>Check songs</h2>
+          <p>
+            {#if unchecked.length}
+              <b>{unchecked.length}</b> {unchecked.length === 1 ? 'song hasn’t' : 'songs haven’t'} been checked yet.
+            {:else}
+              Every song has been checked.
+            {/if}
+          </p>
+          <ol class="steps">
+            <li><b>Each song plays from 5 s before its first line.</b> Listen to it come in.</li>
+            <li><b>Lines up?</b> Press <kbd>Y</kbd>. It's marked checked and the next song starts.</li>
+            <li><b>Not quite?</b> Type an offset (62, −1.5 or 1:02) and press <kbd>Enter</kbd> to hear it again, or press <kbd>T</kbd> as the singing starts.</li>
+            <li><b>A duet, or a bad video?</b> <kbd>E</kbd> opens it in the editor; you come back here after.</li>
+          </ol>
+          <div class="row">
+            <button class="primary" disabled={!unchecked.length} onclick={startChecking}>Start checking</button>
+          </div>
+          <p class="muted small">Checked songs go into the bundle, like any edit. Download it from the Bundle tab when you stop.</p>
+        </section>
+      {/if}
     {:else if tab === 'songbook'}
       <section class="panel">
         <div class="row between">
@@ -169,7 +220,7 @@
             <li>
               <img src={thumb(song.videoId)} alt="" loading="lazy" />
               <span class="s-text"><span class="strong">{song.title}</span><span class="muted">{song.artist}</span></span>
-              {#if draft}<span class="tag">changed in bundle</span>{/if}
+              {#if draft}<span class="tag">changed in bundle</span>{:else if !song.checked}<span class="tag dim">unchecked</span>{/if}
               <button onclick={() => openPublished(song.id)}>Open</button>
             </li>
           {:else}
@@ -248,7 +299,7 @@
               <li>
                 <img src={thumb(d.song.videoId)} alt="" loading="lazy" />
                 <span class="s-text"><span class="strong">{d.song.title}</span><span class="muted">{d.song.artist}</span></span>
-                <span class="tag" class:new={d.kind === 'new'}>{d.kind === 'new' ? 'new' : 'changed'}</span>
+                <span class="tag" class:new={d.kind === 'new'}>{d.kind === 'new' ? 'new' : 'changed'}{d.song.checked ? ' · checked' : ''}</span>
                 <span class="row">
                   <button onclick={() => edit(structuredClone($state.snapshot(d.song)), d.kind === 'new')}>Open</button>
                   <button class="ghost danger" onclick={() => bench.removeDraft(d.song.id)}>Remove</button>
@@ -472,6 +523,9 @@ git add catalog/songs && git commit -m "Add songs" && git push</code></pre>
   }
   .tag.new {
     color: #7ee08a;
+  }
+  .tag.dim {
+    color: #77778f;
   }
   .file input {
     display: none;

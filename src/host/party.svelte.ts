@@ -19,6 +19,7 @@ import {
   removeEntry,
   type EndHow,
   type GapSeconds,
+  type SplashSeconds,
   type HistoryEntry,
   type QueueEntry,
   type Settings,
@@ -75,6 +76,7 @@ export class Party {
 
   constructor(playback: Playback) {
     this.#playback = playback;
+    playback.splashSeconds = this.settings.splash;
     playback.onEnded = (_song, reason) => this.#ended(reason);
     playback.onFix = (songId, change) => this.#fix(songId, change);
   }
@@ -113,6 +115,7 @@ export class Party {
     this.queue = saved.queue.filter(known);
     this.history = saved.history;
     this.settings = saved.settings;
+    this.#playback.splashSeconds = saved.settings.splash;
     this.held = saved.held;
     this.fixes = saved.fixes;
     if (saved.roomCode) this.roomCode = saved.roomCode;
@@ -300,6 +303,12 @@ export class Party {
 
   setGap(gap: GapSeconds): void {
     this.settings = { ...this.settings, gap };
+    this.#changed();
+  }
+
+  setSplash(splash: SplashSeconds): void {
+    this.settings = { ...this.settings, splash };
+    this.#playback.splashSeconds = splash;
     this.#changed();
   }
 

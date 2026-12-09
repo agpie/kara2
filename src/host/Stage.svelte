@@ -29,6 +29,8 @@
   let videoHost: HTMLDivElement;
   let frame = $state.raw<Frame>(NONE);
   let videoTime = $state(0);
+  /** Seconds of intro left before the first line (null when there's none to show). */
+  let introLeft = $state<number | null>(null);
   /** How far the sweep has got across the current line, in px. */
   let sweepX = $state(0);
   let baseEl = $state<HTMLSpanElement>();
@@ -121,6 +123,8 @@
     let raf = 0;
     const draw = () => {
       videoTime = playback.videoTime();
+      const left = playback.introLeft();
+      introLeft = left === null ? null : Math.ceil(left);
       // Until the song itself is playing (not an ad, not still loading), the
       // lyrics stay before their first line: title card and first line waiting.
       const t = playback.started && !playback.adPlaying ? playback.lyricTime() : -Infinity;
@@ -228,6 +232,12 @@
 
     {#if playback.paused}
       <div class="paused">Paused</div>
+    {/if}
+
+    {#if introLeft !== null && introLeft > 10 && !playback.paused}
+      <button class="skip-intro" onclick={() => playback.skipIntro()} title="Skip to just before the first line (I)">
+        Skip intro <span>{introLeft} s</span>
+      </button>
     {/if}
   {/if}
 
@@ -576,6 +586,31 @@
     text-transform: uppercase;
     background: rgba(0, 0, 0, 0.7);
     border-radius: 0.4rem;
+  }
+
+  .skip-intro {
+    position: absolute;
+    right: calc(var(--vw) * 2.5);
+    bottom: calc(var(--vh) * 30);
+    padding: 0.55rem 1.1rem;
+    border-radius: 2rem;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(10, 10, 16, 0.75);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    font-size: clamp(0.8rem, min(calc(var(--vw) * 1.1), calc(var(--vh) * 2)), 1.1rem);
+    cursor: pointer;
+    animation: fade 0.25s ease-out both;
+  }
+  .skip-intro:hover {
+    background: rgba(255, 204, 26, 0.9);
+    color: #111;
+  }
+  .skip-intro span {
+    font-weight: 400;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
   }
 
   .notice {

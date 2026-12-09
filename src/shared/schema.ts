@@ -68,8 +68,8 @@ const SongFileShape = z.strictObject({
   lrcId: z.number().int().positive(),
   /** Fingerprint of that record when the song was added; null until it has been taken. */
   lrcCheck: LrcCheck.nullable(),
-  /** Seconds. Positive = lyrics later. Lyric time = video time − offset. */
-  offset: z.number().finite().min(-60).max(60),
+  /** Seconds, any size (a long video intro can need more than a minute). Positive = lyrics later. Lyric time = video time − offset. */
+  offset: z.number().finite(),
   /** Seconds into the video to stop at; null plays to the end of the video. */
   end: z.number().finite().positive().nullable(),
   /** Track length in seconds, from LRCLIB. Null until it has been filled in. */
@@ -78,6 +78,12 @@ const SongFileShape = z.strictObject({
   parts: z.array(Part).min(2).nullable(),
   /** Who sings each LRCLIB line, in order, one entry per line; null for a solo song. */
   lineParts: z.array(LinePart).nullable(),
+  /**
+   * The owner has played it and the lyrics line up (and parts are done, if it
+   * needs them). New songs start unchecked; the workbench's Check tab goes
+   * through the unchecked ones.
+   */
+  checked: z.boolean().default(false),
   added: IsoDate,
 });
 
@@ -150,7 +156,7 @@ export function missingForNight(song: SongFile): string[] {
 
 // ---------------------------------------------------------------- built files
 
-export const DATA_FORMAT = 3;
+export const DATA_FORMAT = 4;
 
 /** One row of the songbook, as little as search and browsing need. */
 export const IndexEntry = z.strictObject({
@@ -162,6 +168,8 @@ export const IndexEntry = z.strictObject({
   /** 0 for a solo song; 2 or more for a duet or group song. */
   parts: z.number().int().nonnegative(),
   videoId: VideoId,
+  /** The owner has checked the timing (see SongFile.checked). */
+  checked: z.boolean(),
 });
 
 export const CatalogIndex = z.strictObject({
@@ -186,6 +194,7 @@ export const PlayFile = z.strictObject({
   lineParts: z.array(LinePart).nullable(),
   /** The rest of the song file, so the workbench can open any song from the live site. */
   duration: z.number().nullable(),
+  checked: z.boolean(),
   added: IsoDate,
 });
 

@@ -34,6 +34,22 @@ export function parseVideoId(text: string): string | null {
   return id && VideoId.safeParse(id).success ? id : null;
 }
 
+// ---------------------------------------------------------------- typed offsets
+
+/**
+ * An offset typed by hand, in seconds: "62", "-1.5", "+4", or minutes and
+ * seconds for a long intro, "1:02" or "1:02.5". Null if it isn't one.
+ */
+export function parseSeconds(text: string): number | null {
+  const m = text.trim().replace(',', '.').match(/^([+-])?(?:(\d+):)?(\d*\.?\d+)$/);
+  if (!m) return null;
+  const [, sign, minutes, seconds] = m;
+  if (minutes !== undefined && Number(seconds) >= 60) return null;
+  const value = Number(minutes ?? 0) * 60 + Number(seconds);
+  if (!Number.isFinite(value)) return null;
+  return Math.round((sign === '-' ? -value : value) * 10) / 10;
+}
+
 export const youtubeSearchUrl = (query: string) =>
   `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 
@@ -63,7 +79,7 @@ export function songsBundleName(date = new Date()): string {
 
 const ORDER = [
   'id', 'title', 'artist', 'videoId', 'altVideoIds', 'lrcId', 'lrcCheck',
-  'offset', 'end', 'duration', 'parts', 'lineParts', 'added',
+  'offset', 'end', 'duration', 'parts', 'lineParts', 'checked', 'added',
 ] as const;
 
 /**
@@ -110,6 +126,7 @@ export function songFromPublished(entry: IndexEntry, play: PlayFile): SongFile {
     duration: play.duration,
     parts: play.parts,
     lineParts: play.lineParts,
+    checked: play.checked,
     added: play.added,
   });
 }

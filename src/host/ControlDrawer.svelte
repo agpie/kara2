@@ -5,7 +5,7 @@
   // now-playing strip, then Songs, Queue and Settings tabs that each scroll
   // on their own.
   import { onMount, tick } from 'svelte';
-  import { GAP_CHOICES } from '../shared/queue.ts';
+  import { GAP_CHOICES, SPLASH_CHOICES } from '../shared/queue.ts';
   import type { IndexEntry } from '../shared/schema.ts';
   import { Songbook, type BrowseBy } from '../shared/songbook.ts';
   import JoinQR from '../shared/JoinQR.svelte';
@@ -35,6 +35,7 @@
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let confirmNew = $state(false);
   let now = $state(0);
+  let introLeft = $state<number | null>(null);
 
   const book = $derived(new Songbook([...party.songs.values()]));
   const results = $derived(book.search(query));
@@ -68,7 +69,10 @@
   }
 
   onMount(() => {
-    const timer = setInterval(() => (now = playback.videoTime()), 250);
+    const timer = setInterval(() => {
+      now = playback.videoTime();
+      introLeft = playback.introLeft();
+    }, 250);
     return () => clearInterval(timer);
   });
 
@@ -123,6 +127,9 @@
         <button class="icon" onclick={() => party.playPause()} title="{playback.playing ? 'Pause' : 'Play'} (Space)">
           {playback.playing ? '❚❚' : '▶'}
         </button>
+        {#if (introLeft ?? 0) > 6}
+          <button class="icon intro" onclick={() => playback.skipIntro()} title="Skip the intro (I)">Skip intro</button>
+        {/if}
         <button class="icon" onclick={() => party.skip()} title="Skip (N)">⏭</button>
         <button class="icon" onclick={() => party.stop()} title="Stop and hold the queue (S)">■</button>
       </div>
@@ -298,7 +305,20 @@
               <div class="seg">
                 <button onclick={() => playback.nudge(-0.5)}>−0.5</button>
                 <button onclick={() => playback.nudge(-0.1)}>−0.1 <kbd>[</kbd></button>
-                <span class="offset">{playback.offset > 0 ? '+' : ''}{playback.offset.toFixed(1)} s</span>
+                <input
+                  class="offset-in"
+                  type="number"
+                  step="0.1"
+                  value={playback.offset}
+                  onchange={(e) => {
+                    const v = Number(e.currentTarget.value);
+                    if (e.currentTarget.value.trim() !== '' && Number.isFinite(v)) playback.setOffset(v);
+                    e.currentTarget.value = String(playback.offset);
+                  }}
+                  onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  title="Type any offset in seconds, then Enter"
+                  aria-label="Lyrics offset in seconds"
+                /><span class="muted">s</span>
                 <button onclick={() => playback.nudge(0.1)}>+0.1 <kbd>]</kbd></button>
                 <button onclick={() => playback.nudge(0.5)}>+0.5</button>
               </div>
@@ -357,6 +377,15 @@
           </div>
         </div>
 
+        <div class="setting">
+          <div class="s-label">Title screen before each song <span class="muted">(at least; longer if there's an ad)</span></div>
+          <div class="seg">
+            {#each SPLASH_CHOICES as s (s)}
+              <button class:on={party.settings.splash === s} onclick={() => party.setSplash(s)}>{s === 0 ? 'Off' : `${s} s`}</button>
+            {/each}
+          </div>
+        </div>
+
         <div class="setting row">
           <button class="ghost" onclick={onFullscreen}>Full screen <kbd>F</kbd></button>
           <button class="ghost" onclick={onDebug}>Debug <kbd>D</kbd></button>
@@ -367,7 +396,7 @@
           <div class="s-label">Keys</div>
           <p class="keys">
             <kbd>Space</kbd> play/pause · <kbd>N</kbd> skip · <kbd>S</kbd> stop · <kbd>[</kbd> <kbd>]</kbd> nudge lyrics
-            (Shift ±0.5) · <kbd>↑</kbd> <kbd>↓</kbd> volume · <kbd>F</kbd> full screen · <kbd>/</kbd> search ·
+            (Shift ±0.5) · <kbd>I</kbd> skip intro · <kbd>↑</kbd> <kbd>↓</kbd> volume · <kbd>F</kbd> full screen · <kbd>/</kbd> search ·
             <kbd>Esc</kbd> this drawer
           </p>
         </div>
@@ -801,9 +830,21 @@
     font-size: 0.85em;
     color: #9a9ab0;
   }
-  .offset {
-    padding: 0 0.4em;
+  .offset-in {
+    width: 5.5em;
+    padding: 0.3em 0.4em;
+    border-radius: 0.4em;
+    border: 1px solid #3a3a55;
+    background: #0a0a12;
+    text-align: center;
     font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .icon.intro {
+    width: auto;
+    height: 2.75em;
+    padding: 0 0.7em;
+    font-size: 0.8em;
     font-weight: 700;
   }
   .muted {

@@ -141,6 +141,10 @@
       case '}':
         playback.nudge(step);
         break;
+      case 'i':
+      case 'I':
+        playback.skipIntro();
+        break;
       case 'ArrowUp':
         party.setVolume(playback.volume + 10);
         break;

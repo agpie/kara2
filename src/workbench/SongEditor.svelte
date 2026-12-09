@@ -7,7 +7,7 @@
   import { fetchLrclib, lrcCheck, parseLrc, sameCheck, type LrcCheck, type TimedLine } from '../shared/lrc.ts';
   import { SongFile, DATA_FORMAT, type IndexEntry, type PlayFile } from '../shared/schema.ts';
   import { songId } from '../shared/slug.ts';
-  import { parseVideoId, youtubeSearchUrl } from '../shared/songs.ts';
+  import { parseSeconds, parseVideoId, youtubeSearchUrl } from '../shared/songs.ts';
   import { Playback } from '../host/playback.svelte.ts';
   import Stage from '../host/Stage.svelte';
   import type { Bench } from './bench.svelte.ts';
@@ -42,6 +42,9 @@
   let duration = $state<number | null>(start.song.duration);
   let parts = $state<Part[] | null>(start.song.parts ? structuredClone(start.song.parts) : null);
   let lineParts = $state<LinePart[] | null>(start.song.lineParts ? structuredClone(start.song.lineParts) : null);
+  let checked = $state(start.song.checked);
+  let offsetText = $state(String(start.song.offset));
+  let offsetFocused = $state(false);
 
   // LRCLIB as it is now.
   let lines = $state.raw<TimedLine[]>([]);
@@ -127,6 +130,7 @@
       duration,
       parts: parts ? $state.snapshot(parts).map((p) => ({ name: p.name.trim() || 'Part' })) : null,
       lineParts: lineParts ? $state.snapshot(lineParts) : null,
+      checked,
       added: initial.added,
     };
   }
@@ -196,6 +200,7 @@
       length: song.end ?? song.duration,
       parts: song.parts?.length ?? 0,
       videoId: song.videoId,
+      checked: song.checked,
     };
     const play: PlayFile = {
       format: DATA_FORMAT,
@@ -210,6 +215,7 @@
       parts: song.parts,
       lineParts: song.lineParts,
       duration: song.duration,
+      checked: song.checked,
       added: song.added,
     };
     previewing = true;
@@ -219,6 +225,23 @@
 
   function nudge(by: number) {
     offset = Math.round((offset + by) * 10) / 10;
+  }
+
+  // The offset box shows the offset, except while it's being typed in.
+  $effect(() => {
+    const o = offset;
+    if (!offsetFocused) offsetText = String(o);
+  });
+
+  /** Enter in the offset box: use the typed value. */
+  function tryOffset() {
+    const value = parseSeconds(offsetText);
+    if (value === null) {
+      offsetText = String(offset);
+      return;
+    }
+    offset = value;
+    offsetText = String(value);
   }
 
   function jumpTo(lineIndex: number) {
@@ -409,11 +432,29 @@
             <span class="label">Lyrics</span>
             <button onclick={() => nudge(-0.5)}>−0.5</button>
             <button onclick={() => nudge(-0.1)}>−0.1 <kbd>[</kbd></button>
-            <span class="offset">{offset > 0 ? '+' : ''}{offset.toFixed(1)} s</span>
+            <input
+              class="offset"
+              bind:value={offsetText}
+              onfocus={() => (offsetFocused = true)}
+              onblur={() => ((offsetFocused = false), tryOffset())}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') ((offsetText = String(offset)), e.currentTarget.blur());
+              }}
+              inputmode="decimal"
+              title="Type any offset: 62, -1.5 or 1:02. Enter to use it."
+              aria-label="Lyrics offset in seconds"
+            />
+            <span class="muted small">s</span>
             <button onclick={() => nudge(0.1)}>+0.1 <kbd>]</kbd></button>
             <button onclick={() => nudge(0.5)}>+0.5</button>
             <span class="muted small">+ = lyrics later</span>
           </div>
+
+          <label class="checked">
+            <input type="checkbox" bind:checked />
+            <span><b>Checked</b> · the lyrics line up{parts ? ' and the parts are done' : ''}</span>
+          </label>
 
           <div class="row">
             <span class="label">Ends</span>
@@ -601,8 +642,21 @@
     font-size: 0.85em;
     color: #9a9ab0;
   }
+  .checked {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    font-size: 0.95em;
+    color: #ececf3;
+    cursor: pointer;
+  }
+  .checked input {
+    width: 1.1em;
+    height: 1.1em;
+    accent-color: #7ee08a;
+  }
   .offset {
-    min-width: 4.5em;
+    width: 5.5em;
     text-align: center;
     font-weight: 800;
     font-variant-numeric: tabular-nums;

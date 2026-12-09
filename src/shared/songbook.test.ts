@@ -10,6 +10,7 @@ const song = (title: string, artist: string): IndexEntry => ({
   length: 200,
   parts: 0,
   videoId: 'AAAAAAAAAAA',
+  checked: false,
 });
 
 const book = new Songbook([
