@@ -1,0 +1,15 @@
+{
+  "id": "skyfall--adele",
+  "title": "Skyfall",
+  "artist": "Adele",
+  "videoId": "DeumyOzKqgI",
+  "altVideoIds": ["LJzp_mDxaT0"],
+  "lrcId": 775173,
+  "lrcCheck": { "lines": 60, "hash": "f2236c65c4d510cb" },
+  "offset": 0,
+  "end": null,
+  "duration": 286,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}

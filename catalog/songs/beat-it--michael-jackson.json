@@ -1,0 +1,15 @@
+{
+  "id": "beat-it--michael-jackson",
+  "title": "Beat It",
+  "artist": "Michael Jackson",
+  "videoId": "oRdxUFDoQe0",
+  "altVideoIds": ["369Pr_EI9XY"],
+  "lrcId": 58929,
+  "lrcCheck": { "lines": 59, "hash": "c2e3cecdaccc8348" },
+  "offset": 0,
+  "end": null,
+  "duration": 258,
+  "parts": null,
+  "lineParts": null,
+  "added": "2026-12-09"
+}
