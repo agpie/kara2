@@ -6,11 +6,11 @@
   "altVideoIds": ["PT2_F-1esPk"],
   "lrcId": 8983924,
   "lrcCheck": { "lines": 72, "hash": "1eb3044904de0a4f" },
-  "offset": 0,
+  "offset": 0.2,
   "end": null,
   "duration": 244,
   "parts": null,
   "lineParts": null,
-  "checked": false,
+  "checked": true,
   "added": "2026-12-09"
 }

@@ -6,11 +6,11 @@
   "altVideoIds": ["Y1-Qymcppps"],
   "lrcId": 1205978,
   "lrcCheck": { "lines": 33, "hash": "a3974c6c79c60571" },
-  "offset": 0,
+  "offset": 34.4,
   "end": null,
   "duration": 251,
   "parts": null,
   "lineParts": null,
-  "checked": false,
+  "checked": true,
   "added": "2026-12-09"
 }

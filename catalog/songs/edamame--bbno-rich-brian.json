@@ -6,11 +6,11 @@
   "altVideoIds": ["WAGMh2yIT0E"],
   "lrcId": 909081,
   "lrcCheck": { "lines": 62, "hash": "3858610ab7409f1d" },
-  "offset": 0,
+  "offset": 0.4,
   "end": null,
   "duration": 134,
   "parts": null,
   "lineParts": null,
-  "checked": false,
+  "checked": true,
   "added": "2026-12-09"
 }
