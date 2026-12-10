@@ -40,8 +40,8 @@
   let end = $state<number | null>(start.song.end);
   let lrcCheckValue = $state<LrcCheck | null>(start.song.lrcCheck);
   let duration = $state<number | null>(start.song.duration);
-  let parts = $state<Part[] | null>(start.song.parts ? structuredClone(start.song.parts) : null);
-  let lineParts = $state<LinePart[] | null>(start.song.lineParts ? structuredClone(start.song.lineParts) : null);
+  let parts = $state<Part[] | null>(start.song.parts ? structuredClone($state.snapshot(start.song.parts)) : null);
+  let lineParts = $state<LinePart[] | null>(start.song.lineParts ? structuredClone($state.snapshot(start.song.lineParts)) : null);
   let status = $state<SongStatus>(start.song.status);
   let todo = $state<Todo[]>([...start.song.todo]);
   let note = $state(start.song.note ?? '');
