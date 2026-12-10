@@ -250,7 +250,7 @@
       <div class="current" bind:this={curBox}>
         {#if frame.kind === 'line' || frame.kind === 'gap'}
           <!-- style:…, not style="…": a whole style attribute would wipe what's set every frame -->
-          <div class="rows" style:font-size={curPlan.size ? `${curPlan.size}px` : null}>
+          <div class="rows" class:tagged={rowSegments.slice(1).some((r) => r.some((seg) => seg.tag))} style:font-size={curPlan.size ? `${curPlan.size}px` : null}>
             {#each curPlan.rows as row, r (r)}
               <span class="line" class:duet={!!currentSegments} style:--x="{sweepXs[r] ?? 0}px">
                 {#if currentSegments && duet}
@@ -556,6 +556,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+  }
+  /* A name tag over the second row needs room above it. */
+  .rows.tagged {
+    gap: 0.45em;
   }
   .line {
     position: relative;
