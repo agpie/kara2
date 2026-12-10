@@ -42,15 +42,20 @@ npm run build       # build the catalogue and the site into dist/
   "duration": 226,
   "parts": null,
   "lineParts": null,
-  "checked": true,
+  "status": "checked",
+  "todo": ["parts"],
+  "note": null,
   "added": "2026-12-08"
 }
 ```
 
 - `offset`: seconds, any size (a long music-video intro can need more than a minute);
   positive = lyrics later.
-- `checked`: `true` once the owner has played it and the lyrics line up (and the parts are
-  done, for a duet). New songs start `false`; the workbench's Check tab goes through them.
+- `status`: `"unchecked"` (new; hidden on the night), `"checked"` (the lyrics line up, so it
+  can be sung) or `"verified"` (perfect as it is: only touched again if a link breaks; it shows a
+  grey tick in the songbook). The workbench's Check tab goes through them.
+- `todo`: what a checked song still needs: any of `"video"`, `"lyrics"`, `"parts"`. Empty for a
+  verified song. `note`: the owner's own note, for the workbench.
 - `end`: seconds into the video to stop at, or `null` to play to the end.
 - `lrcId`: the LRCLIB record to fetch lyrics from. Every song needs synced lyrics on LRCLIB.
 - `lrcCheck`: a fingerprint of those lyrics when the song was added: the line count and a

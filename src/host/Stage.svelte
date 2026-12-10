@@ -4,7 +4,7 @@
   // own clock, redrawn every frame.
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { Fitter } from './fitText.ts';
+  import { fontOf, planLine, textWidth, type Row } from './fitText.ts';
   import { frameAt, sweepIndex, type Frame } from './lyricsEngine.ts';
   import type { Playback } from './playback.svelte.ts';
   import type { IndexEntry } from '../shared/schema.ts';
@@ -21,8 +21,22 @@
     debug?: boolean;
     /** Fill a box (the workbench preview) instead of the whole screen. */
     contained?: boolean;
+    /** Who's singing the song playing, and the next one, if they were queued together. */
+    singers?: string[];
+    nextSingers?: string[];
   }
-  let { playback, next, joinUrl = null, code = '', debug = false, contained = false }: Props = $props();
+  let {
+    playback,
+    next,
+    joinUrl = null,
+    code = '',
+    debug = false,
+    contained = false,
+    singers = [],
+    nextSingers = [],
+  }: Props = $props();
+  const together = (names: string[]) =>
+    names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
 
   const NONE: Frame = { kind: 'none', index: -1, progress: 0, dots: 0, next: -1 };
 
@@ -31,55 +45,90 @@
   let videoTime = $state(0);
   /** Seconds of intro left before the first line (null when there's none to show). */
   let introLeft = $state<number | null>(null);
-  /** How far the sweep has got across the current line, in px. */
-  let sweepX = $state(0);
-  let baseEl = $state<HTMLSpanElement>();
-  let lineEl = $state<HTMLSpanElement>();
-  let nextEl = $state<HTMLSpanElement>();
-  const fitCurrent = new Fitter();
-  const fitNext = new Fitter();
+  /** How far the sweep has got across each row of the current line, in px. */
+  let sweepXs = $state.raw<number[]>([]);
+  /** The text of each row of the current line, for measuring where its letters sit. */
+  let rowBase = $state<HTMLSpanElement[]>([]);
+  let curBox = $state<HTMLDivElement>();
+  let nextBox = $state<HTMLDivElement>();
 
-  // Where each character boundary of the current line sits, in px from its
-  // left edge, re-measured when the text or its fitted size changes.
-  let edges: number[] = [];
-  let measuredText = '';
-  let measuredWidth = -1;
-  let measuredSegments: unknown = null;
-
-  function measure(el: HTMLSpanElement) {
-    const width = el.offsetWidth;
-    measuredText = el.textContent ?? '';
-    measuredWidth = width;
-    edges = [];
-    const left = el.getBoundingClientRect().left;
-    const range = document.createRange();
-    // Every text node in order: a duet line is split into coloured spans.
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const length = node.textContent?.length ?? 0;
-      for (let i = 0; i < length; i++) {
-        range.setStart(node, i);
-        range.setEnd(node, i + 1);
-        edges.push(range.getBoundingClientRect().left - left);
-      }
-    }
-    edges.push(el.getBoundingClientRect().width);
-    measuredSegments = currentSegments;
-    tagXs = (currentSegments ?? []).map((seg) => edges[seg.start] ?? 0);
+  // The room each line has, and the font it's drawn in at its natural size.
+  // Both change only when the window does.
+  interface Room {
+    width: number;
+    font: string;
+    size: number;
+  }
+  const NO_ROOM: Room = { width: 0, font: '', size: 0 };
+  let curRoom = $state.raw<Room>(NO_ROOM);
+  let nextRoom = $state.raw<Room>(NO_ROOM);
+  function roomOf(el: HTMLElement | undefined, previous: Room): Room {
+    if (!el) return previous;
+    const width = el.clientWidth;
+    if (width === previous.width && previous.font) return previous;
+    return { width, ...fontOf(el) };
   }
 
-  function sweepPx(text: string, progress: number): number {
-    if (progress >= 1) return measuredWidth;
-    const at = sweepIndex(text, progress);
-    const i = Math.floor(at);
-    const a = edges[i] ?? measuredWidth;
-    const b = edges[i + 1] ?? measuredWidth;
-    return a + (b - a) * (at - i);
+  // Where each character boundary of each row sits, in px from the row's
+  // left edge, re-measured when the line or its layout changes.
+  let rowEdges: number[][] = [];
+  let rowWidths: number[] = [];
+  let measuredKey = '';
+
+  function measureRows() {
+    rowEdges = [];
+    rowWidths = [];
+    const xs: number[][] = [];
+    curPlan.rows.forEach((row, r) => {
+      const el = rowBase[r];
+      if (!el) return;
+      const left = el.getBoundingClientRect().left;
+      const range = document.createRange();
+      const edges: number[] = [];
+      // Every text node in order: a duet line is split into coloured spans.
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0;
+        for (let i = 0; i < length; i++) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          edges.push(range.getBoundingClientRect().left - left);
+        }
+      }
+      const width = el.getBoundingClientRect().width;
+      edges.push(width);
+      rowEdges[r] = edges;
+      rowWidths[r] = width;
+      xs[r] = (rowSegments[r] ?? []).map((seg) => edges[seg.start - row[0]] ?? 0);
+    });
+    tagXs = xs;
+  }
+
+  /** How far the sweep has got across each row: rows before it full, rows after it empty. */
+  function sweepRows(progress: number): number[] {
+    const at = progress >= 1 ? Infinity : sweepIndex(current, progress);
+    return curPlan.rows.map(([start, end], r) => {
+      const width = rowWidths[r] ?? 0;
+      if (at >= end) return width;
+      if (at <= start) return 0;
+      const edges = rowEdges[r] ?? [];
+      const local = at - start;
+      const i = Math.floor(local);
+      const a = edges[i] ?? width;
+      const b = edges[i + 1] ?? width;
+      return a + (b - a) * (local - i);
+    });
   }
 
   const lines = $derived(playback.lyrics?.lines ?? []);
   const current = $derived(frame.index >= 0 ? (lines[frame.index]?.[1] ?? '') : '');
   const upcoming = $derived(frame.next >= 0 ? (lines[frame.next]?.[1] ?? '') : '');
+
+  // A long line shrinks, but not below 60% of its natural size: past that it
+  // wraps over two rows. (Measured with a canvas, so the plan is ready the
+  // moment the line changes, with no frame drawn too big.)
+  const curPlan = $derived(planLine(current, (t) => textWidth(t, curRoom.font), curRoom.width, curRoom.size));
+  const nextPlan = $derived(planLine(upcoming, (t) => textWidth(t, nextRoom.font), nextRoom.width, nextRoom.size));
 
   // Duets: each part in its own colour, with a name tag where the singer
   // changes. Off if the lyrics on LRCLIB have changed since the split was
@@ -100,16 +149,36 @@
     duet && frame.index >= 0 ? segmentsOf(current, duet.lineParts[frame.index]) : null,
   );
   const currentTags = $derived(currentSegments ? tagged(currentSegments, whoBefore(frame.index)) : []);
+  /** Each row's stretches of the current duet line; a name tag goes on the row where its stretch starts. */
+  const rowSegments = $derived(splitRows(currentSegments, currentTags, curPlan.rows));
+
+  type RowSegment = Segment & { tag: boolean };
+  function splitRows(segments: Segment[] | null, tags: boolean[], rows: Row[]): RowSegment[][] {
+    if (!segments) return [];
+    const shown = new Set<number>();
+    return rows.map(([start, end]) => {
+      const out: RowSegment[] = [];
+      segments.forEach((seg, i) => {
+        const a = Math.max(seg.start, start);
+        const b = Math.min(seg.end, end);
+        if (a >= b) return;
+        out.push({ start: a, end: b, who: seg.who, tag: !!tags[i] && !shown.has(i) });
+        shown.add(i);
+      });
+      return out;
+    });
+  }
   const nextSegments = $derived<Segment[] | null>(
     duet && frame.next >= 0 ? segmentsOf(upcoming, duet.lineParts[frame.next]) : null,
   );
+  const nextRowSegments = $derived(splitRows(nextSegments, [], nextPlan.rows));
   const nextTag = $derived.by(() => {
     if (!duet || !nextSegments?.length) return null;
     const first = nextSegments[0]!.who;
     return first !== whoBefore(frame.next) ? first : null;
   });
-  /** Where each name tag sits over the current line, in px (from the measured letters). */
-  let tagXs = $state<number[]>([]);
+  /** Where each name tag sits over each row of the current line, in px (from the measured letters). */
+  let tagXs = $state.raw<number[][]>([]);
   // The splash covers the video from the moment a song is picked until the
   // song itself plays: through loading, buffering and a blocked ad. A real
   // ad is never covered (YouTube's terms), so the splash steps aside for it.
@@ -130,19 +199,17 @@
       const t = playback.started && !playback.adPlaying ? playback.lyricTime() : -Infinity;
       if (playback.song && lines.length) frame = frameAt(lines, t);
       else if (frame !== NONE) frame = NONE;
-      // Runs after the last frame's text reached the screen: fit long lines,
-      // then measure where each letter sits for the sweep.
-      fitNext.fit(nextEl);
-      if (fitCurrent.fit(lineEl)) measuredText = '';
-      if (baseEl && (frame.kind === 'line' || frame.kind === 'gap')) {
-        if (
-          baseEl.textContent !== measuredText ||
-          baseEl.offsetWidth !== measuredWidth ||
-          currentSegments !== measuredSegments
-        ) {
-          measure(baseEl);
+      // Runs after the last frame's text reached the screen: note the room
+      // the lines have, then measure where each letter sits for the sweep.
+      curRoom = roomOf(curBox, curRoom);
+      nextRoom = roomOf(nextBox, nextRoom);
+      if (frame.kind === 'line' || frame.kind === 'gap') {
+        const key = `${frame.index}|${current}|${curPlan.size}|${curPlan.rows.join(';')}|${rowBase.map((el) => el?.offsetWidth ?? 0).join(',')}`;
+        if (key !== measuredKey) {
+          measureRows();
+          measuredKey = key;
         }
-        sweepX = sweepPx(measuredText, frame.progress);
+        sweepXs = sweepRows(frame.progress);
       }
       raf = requestAnimationFrame(draw);
     };
@@ -180,22 +247,26 @@
         {/if}
       </div>
 
-      <div class="current">
+      <div class="current" bind:this={curBox}>
         {#if frame.kind === 'line' || frame.kind === 'gap'}
-          <!-- style:--x, not style="…": a whole style attribute would wipe the fitted font size every frame -->
-          <span class="line" class:duet={!!currentSegments} style:--x="{sweepX}px" bind:this={lineEl}>
-            {#if currentSegments && duet}
-              {#each currentSegments as seg, i (i)}
-                {#if currentTags[i]}
-                  <span class="tag" style:left="{tagXs[i] ?? 0}px" style:background={colourOf(seg.who)}>{nameOf(seg.who, duet.parts)}</span>
+          <!-- style:…, not style="…": a whole style attribute would wipe what's set every frame -->
+          <div class="rows" style:font-size={curPlan.size ? `${curPlan.size}px` : null}>
+            {#each curPlan.rows as row, r (r)}
+              <span class="line" class:duet={!!currentSegments} style:--x="{sweepXs[r] ?? 0}px">
+                {#if currentSegments && duet}
+                  {#each rowSegments[r] ?? [] as seg, i (i)}
+                    {#if seg.tag}
+                      <span class="tag" style:left="{tagXs[r]?.[i] ?? 0}px" style:background={colourOf(seg.who)}>{nameOf(seg.who, duet.parts)}</span>
+                    {/if}
+                  {/each}
+                  <span class="base" bind:this={rowBase[r]}>{#each rowSegments[r] ?? [] as seg, i (i)}<span style:color={colourOf(seg.who)}>{current.slice(seg.start, seg.end)}</span>{/each}</span>
+                {:else}
+                  <span class="base" bind:this={rowBase[r]}>{current.slice(row[0], row[1])}</span>
                 {/if}
-              {/each}
-              <span class="base" bind:this={baseEl}>{#each currentSegments as seg, i (i)}<span style:color={colourOf(seg.who)}>{current.slice(seg.start, seg.end)}</span>{/each}</span>
-            {:else}
-              <span class="base" bind:this={baseEl}>{current}</span>
-            {/if}
-            <span class="fill" aria-hidden="true">{current}</span>
-          </span>
+                <span class="fill" aria-hidden="true">{current.slice(row[0], row[1])}</span>
+              </span>
+            {/each}
+          </div>
         {:else if frame.kind === 'instrumental'}
           <span class="marker">♪ instrumental</span>
         {:else if playback.lyricsStatus === 'loading' && !playback.lyrics}
@@ -203,13 +274,17 @@
         {/if}
       </div>
 
-      <div class="next">
+      <div class="next" bind:this={nextBox}>
         {#if upcoming && frame.kind !== 'outro'}
-          {#if nextSegments && duet}
-            <span class="line duet-next" bind:this={nextEl}>{#if nextTag !== null}<span class="next-name" style:color={colourOf(nextTag)}>{nameOf(nextTag, duet.parts)} · </span>{/if}{#each nextSegments as seg, i (i)}<span style:color={colourOf(seg.who)}>{upcoming.slice(seg.start, seg.end)}</span>{/each}</span>
-          {:else}
-            <span class="line" bind:this={nextEl}>{upcoming}</span>
-          {/if}
+          <div class="rows" style:font-size={nextPlan.size ? `${nextPlan.size}px` : null}>
+            {#each nextPlan.rows as row, r (r)}
+              {#if nextSegments && duet}
+                <span class="line duet-next">{#if r === 0 && nextTag !== null}<span class="next-name" style:color={colourOf(nextTag)}>{nameOf(nextTag, duet.parts)} · </span>{/if}{#each nextRowSegments[r] ?? [] as seg, i (i)}<span style:color={colourOf(seg.who)}>{upcoming.slice(seg.start, seg.end)}</span>{/each}</span>
+              {:else}
+                <span class="line">{upcoming.slice(row[0], row[1])}</span>
+              {/if}
+            {/each}
+          </div>
         {/if}
       </div>
     </div>
@@ -226,6 +301,7 @@
           <div class="next-label">Next</div>
           <div class="next-title">{next.title}</div>
           <div class="next-artist">{next.artist}</div>
+          {#if nextSingers.length}<div class="next-singers">🎤 {together(nextSingers)}</div>{/if}
         {/if}
       </div>
     {/if}
@@ -249,6 +325,7 @@
         <div class="splash-label">Up now</div>
         <div class="splash-title">{song.title}</div>
         <div class="splash-artist">{song.artist}</div>
+        {#if singers.length}<div class="splash-singers">🎤 {together(singers)}</div>{/if}
         {#if song.parts >= 2}<div class="splash-duet">Duet</div>{/if}
         <div class="splash-wait" aria-label="Getting the video ready"><span></span><span></span><span></span></div>
       </div>
@@ -361,6 +438,19 @@
     font-size: clamp(1.1rem, min(calc(var(--vw) * 3), calc(var(--vh) * 5)), 3rem);
     color: #d0d0dc;
   }
+  .splash-singers {
+    margin-top: calc(var(--vh) * 1.5);
+    font-size: clamp(1rem, min(calc(var(--vw) * 2.4), calc(var(--vh) * 4)), 2.4rem);
+    font-weight: 700;
+    color: var(--sweep);
+  }
+  .next-singers {
+    color: var(--sweep);
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .splash-duet {
     display: inline-block;
     margin-top: calc(var(--vh) * 2);
@@ -462,6 +552,11 @@
     color: rgba(255, 255, 255, 0.55);
   }
 
+  .rows {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
   .line {
     position: relative;
     display: inline-block;

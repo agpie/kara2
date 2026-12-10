@@ -57,6 +57,24 @@ export const LrcCheck = z.strictObject({
 
 // ---------------------------------------------------------------- song file
 
+/**
+ * Where a song stands with the owner:
+ *   unchecked  added but not yet played through: hidden on the night
+ *   checked    the lyrics line up, so it can be sung; it may still have to-dos
+ *   verified   perfect as it is: only touched again if a link breaks
+ */
+export const SONG_STATUSES = ['unchecked', 'checked', 'verified'] as const;
+export const SongStatus = z.enum(SONG_STATUSES);
+export type SongStatus = z.infer<typeof SongStatus>;
+
+/** What a checked song still needs: a better video, better lyrics, or its parts split. */
+export const TODO_KINDS = ['video', 'lyrics', 'parts'] as const;
+export const Todo = z.enum(TODO_KINDS);
+export type Todo = z.infer<typeof Todo>;
+
+/** Can be sung on the night (and shows in the songbook): anything but unchecked. */
+export const isPlayable = (song: { status: SongStatus }) => song.status !== 'unchecked';
+
 const SongFileShape = z.strictObject({
   id: SongId,
   title: z.string().trim().min(1),
@@ -78,17 +96,27 @@ const SongFileShape = z.strictObject({
   parts: z.array(Part).min(2).nullable(),
   /** Who sings each LRCLIB line, in order, one entry per line; null for a solo song. */
   lineParts: z.array(LinePart).nullable(),
-  /**
-   * The owner has played it and the lyrics line up (and parts are done, if it
-   * needs them). New songs start unchecked; the workbench's Check tab goes
-   * through the unchecked ones.
-   */
-  checked: z.boolean().default(false),
+  /** Unchecked, checked or verified (see SongStatus). New songs start unchecked. */
+  status: SongStatus.default('unchecked'),
+  /** What still needs doing to a checked song. Empty for a verified one. */
+  todo: z.array(Todo).default([]),
+  /** The owner's own note about the song, for the workbench. */
+  note: z.string().trim().max(300).nullable().default(null),
   added: IsoDate,
 });
 
+/**
+ * Song files and bundles from before statuses had `checked: true/false`:
+ * read that as checked or unchecked.
+ */
+function fromChecked(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw) || !('checked' in raw)) return raw;
+  const { checked, ...rest } = raw as Record<string, unknown>;
+  return 'status' in rest ? rest : { ...rest, status: checked === true ? 'checked' : 'unchecked' };
+}
+
 /** Checks that need more than one field at a time. */
-export const SongFile = SongFileShape.superRefine((song, ctx) => {
+export const SongFile = z.preprocess(fromChecked, SongFileShape).superRefine((song, ctx) => {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: 'custom', path, message });
 
@@ -97,6 +125,12 @@ export const SongFile = SongFileShape.superRefine((song, ctx) => {
   }
   if (new Set(song.altVideoIds).size !== song.altVideoIds.length) {
     issue(['altVideoIds'], 'has the same video twice');
+  }
+  if (new Set(song.todo).size !== song.todo.length) {
+    issue(['todo'], 'lists the same thing twice');
+  }
+  if (song.status === 'verified' && song.todo.length) {
+    issue(['todo'], 'a verified song has nothing left to do');
   }
   if (song.end !== null && song.duration !== null && song.end > song.duration + 1) {
     issue(['end'], `is after the end of the track (${song.duration} s)`);
@@ -156,7 +190,7 @@ export function missingForNight(song: SongFile): string[] {
 
 // ---------------------------------------------------------------- built files
 
-export const DATA_FORMAT = 4;
+export const DATA_FORMAT = 5;
 
 /** One row of the songbook, as little as search and browsing need. */
 export const IndexEntry = z.strictObject({
@@ -168,8 +202,9 @@ export const IndexEntry = z.strictObject({
   /** 0 for a solo song; 2 or more for a duet or group song. */
   parts: z.number().int().nonnegative(),
   videoId: VideoId,
-  /** The owner has checked the timing (see SongFile.checked). */
-  checked: z.boolean(),
+  /** Unchecked songs are in the index for the workbench, but not shown on the night. */
+  status: SongStatus,
+  todo: z.array(Todo),
 });
 
 export const CatalogIndex = z.strictObject({
@@ -194,7 +229,9 @@ export const PlayFile = z.strictObject({
   lineParts: z.array(LinePart).nullable(),
   /** The rest of the song file, so the workbench can open any song from the live site. */
   duration: z.number().nullable(),
-  checked: z.boolean(),
+  status: SongStatus,
+  todo: z.array(Todo),
+  note: z.string().nullable(),
   added: IsoDate,
 });
 

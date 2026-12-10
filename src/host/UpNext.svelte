@@ -25,6 +25,8 @@
   const fraction = $derived(
     party.settings.gap > 0 ? Math.min(1, Math.max(0, (party.gapEndsAt - now) / (party.settings.gap * 1000))) : 0,
   );
+  const together = (names: string[]) =>
+    names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
   const later = $derived(party.queue.slice(1, 4).map((e) => party.song(e.songId)).filter((s) => s !== undefined));
 </script>
 
@@ -49,6 +51,7 @@
       <div class="label">Up next</div>
       <div class="title">{next.title}</div>
       <div class="artist">{next.artist}</div>
+      {#if party.queue[0]?.singers.length}<div class="singers">🎤 {together(party.queue[0].singers)}</div>{/if}
       {#if next.parts >= 2}<div class="duet">Duet</div>{/if}
 
       {#if party.phase === 'gap'}
@@ -201,5 +204,11 @@
     border: 1px solid #55556e;
     background: rgba(255, 255, 255, 0.06);
     color: #e0e0ea;
+  }
+  .singers {
+    margin-top: 0.4em;
+    color: #ffcc1a;
+    font-weight: 700;
+    font-size: clamp(1rem, min(2.4vw, 4vh), 2.2rem);
   }
 </style>

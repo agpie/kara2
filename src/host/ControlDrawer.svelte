@@ -6,6 +6,7 @@
   // on their own.
   import { onMount, tick } from 'svelte';
   import { GAP_CHOICES, SPLASH_CHOICES } from '../shared/queue.ts';
+  import { isPlayable } from '../shared/schema.ts';
   import type { IndexEntry } from '../shared/schema.ts';
   import { Songbook, type BrowseBy } from '../shared/songbook.ts';
   import JoinQR from '../shared/JoinQR.svelte';
@@ -37,7 +38,8 @@
   let now = $state(0);
   let introLeft = $state<number | null>(null);
 
-  const book = $derived(new Songbook([...party.songs.values()]));
+  // Unchecked songs aren't offered on the night.
+  const book = $derived(new Songbook([...party.songs.values()], isPlayable));
   const results = $derived(book.search(query));
   const letters = $derived(book.browse(browseBy));
   const queuedCount = $derived.by(() => {
@@ -203,7 +205,7 @@
         {#snippet row(song: IndexEntry)}
           <button class="song" onclick={() => add(song)}>
             <img src={thumb(song.videoId)} alt="" loading="lazy" />
-            <span class="s-title">{song.title}</span>
+            <span class="s-title">{song.title}{#if song.status === 'verified'}<span class="verified" title="Verified">✓</span>{/if}</span>
             <span class="s-artist">{song.artist}</span>
             <span class="s-meta">
               {#if flash === song.id}
@@ -246,7 +248,7 @@
                 {#if song}<img src={thumb(song.videoId)} alt="" loading="lazy" />{/if}
                 <span class="q-text">
                   <span class="s-title">{song?.title ?? entry.songId}</span>
-                  <span class="s-artist">{song?.artist ?? ''}</span>
+                  <span class="s-artist">{song?.artist ?? ''}{#if entry.singers.length}<span class="singers"> · 🎤 {entry.singers.join(' & ')}</span>{/if}</span>
                 </span>
                 <span class="q-buttons">
                   <button class="icon sm" disabled={i === 0} onclick={() => party.move(entry.uid, 0)} title="Move to the top">⤒</button>
@@ -749,6 +751,15 @@
   }
   .len {
     font-variant-numeric: tabular-nums;
+  }
+  .singers {
+    color: #ffcc1a;
+  }
+  .verified {
+    margin-left: 0.4em;
+    color: #6f6f86;
+    font-weight: 700;
+    font-size: 0.9em;
   }
   .duet {
     padding: 0.05em 0.45em;

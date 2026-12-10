@@ -17,13 +17,19 @@ export interface Letter {
 const fold = (text: string) => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export class Songbook {
+  /** The songs that search and browsing show. */
   readonly songs: IndexEntry[];
   #search: MiniSearch<IndexEntry>;
   #byId: Map<string, IndexEntry>;
 
-  constructor(songs: IndexEntry[]) {
+  /**
+   * `shown` picks the songs search and browsing list (on the night: the
+   * playable ones). `get` still finds any song, e.g. one already queued.
+   */
+  constructor(all: IndexEntry[], shown: (song: IndexEntry) => boolean = () => true) {
+    const songs = all.filter(shown);
     this.songs = songs;
-    this.#byId = new Map(songs.map((s) => [s.id, s]));
+    this.#byId = new Map(all.map((s) => [s.id, s]));
     this.#search = new MiniSearch<IndexEntry>({
       fields: ['title', 'artist'],
       storeFields: [],

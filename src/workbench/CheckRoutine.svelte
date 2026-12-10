@@ -1,15 +1,16 @@
 <script lang="ts">
-  // The Check tab's routine: each unchecked song in turn, played from just
-  // before its first line. If the lyrics line up, mark it checked (Y) and the
+  // The Check tab's routine: each song in the run in turn, played from just
+  // before its first line. If the lyrics line up, mark it checked (Y), or
+  // verified (V) if it's perfect as it is; tick what it still needs. Then the
   // next one starts. If not, type an offset to try (62, -1.5, 1:02) and it
   // plays that line again; Tap (T) sets it from the moment the singing starts.
   // Duets and bad videos go to the full editor (E) and come back here.
   import { onMount } from 'svelte';
-  import { DATA_FORMAT, type IndexEntry, type PlayFile, type SongFile } from '../shared/schema.ts';
+  import { DATA_FORMAT, TODO_KINDS, type IndexEntry, type PlayFile, type SongFile, type Todo } from '../shared/schema.ts';
   import { parseSeconds } from '../shared/songs.ts';
   import { INTRO_LEAD, Playback } from '../host/playback.svelte.ts';
   import Stage from '../host/Stage.svelte';
-  import type { Bench, CheckSession } from './bench.svelte.ts';
+  import { inRun, type Bench, type CheckSession } from './bench.svelte.ts';
 
   interface Props {
     bench: Bench;
@@ -24,6 +25,8 @@
 
   let song = $state<SongFile | null>(null);
   let offset = $state(0);
+  let todo = $state<Todo[]>([]);
+  let note = $state('');
   let offsetText = $state('');
   let offsetEl = $state<HTMLInputElement>();
   let offsetFocused = $state(false);
@@ -100,14 +103,16 @@
     try {
       const s = await bench.openSong(id);
       if (token !== loadToken) return;
-      if (s.checked) {
-        // Checked meanwhile (in the editor): move on.
+      if (!inRun(session.mode, s)) {
+        // Done meanwhile (in the editor): move on.
         session.next();
         void load();
         return;
       }
       song = s;
       offset = s.offset;
+      todo = [...s.todo];
+      note = s.note ?? '';
       while (!playback.ready) await new Promise((r) => setTimeout(r, 100));
       if (token !== loadToken) return;
       const entry: IndexEntry = {
@@ -117,7 +122,8 @@
         length: s.end ?? s.duration,
         parts: s.parts?.length ?? 0,
         videoId: s.videoId,
-        checked: s.checked,
+        status: s.status,
+        todo: s.todo,
       };
       const play: PlayFile = {
         format: DATA_FORMAT,
@@ -131,7 +137,9 @@
         parts: s.parts,
         lineParts: s.lineParts,
         duration: s.duration,
-        checked: s.checked,
+        status: s.status,
+        todo: s.todo,
+        note: s.note,
         added: s.added,
       };
       loaded = { entry, play };
@@ -210,14 +218,24 @@
 
   // ------------------------------------------------------------ moving on
 
-  function aligned() {
+  /** Y: the lyrics line up (checked, with any to-dos ticked); V: perfect as it is (verified). */
+  function aligned(status: 'checked' | 'verified' = 'checked') {
     if (!song) return;
+    if (status === 'verified' && todo.length) return;
     let videos = [song.videoId, ...song.altVideoIds];
     // The main video wouldn't play but a backup did: that one becomes the main video.
     if (backupPlaying && playback.videoId && videos.includes(playback.videoId)) {
       videos = [playback.videoId, ...videos.filter((v) => v !== playback.videoId)];
     }
-    bench.keep({ ...song, offset: Math.round(offset * 10) / 10, videoId: videos[0]!, altVideoIds: videos.slice(1), checked: true });
+    bench.keep({
+      ...song,
+      offset: Math.round(offset * 10) / 10,
+      videoId: videos[0]!,
+      altVideoIds: videos.slice(1),
+      status,
+      todo: status === 'verified' ? [] : TODO_KINDS.filter((k) => todo.includes(k)),
+      note: note.trim() || null,
+    });
     session.done++;
     session.next();
     void load();
@@ -237,7 +255,7 @@
   function edit() {
     if (!song) return;
     playback.stop();
-    onEdit({ ...song, offset: Math.round(offset * 10) / 10 });
+    onEdit({ ...song, offset: Math.round(offset * 10) / 10, todo: TODO_KINDS.filter((k) => todo.includes(k)), note: note.trim() || null });
   }
 
   function onKey(event: KeyboardEvent) {
@@ -262,6 +280,10 @@
       case 'y':
       case 'Y':
         aligned();
+        break;
+      case 'v':
+      case 'V':
+        aligned('verified');
         break;
       case 'r':
       case 'R':
@@ -316,7 +338,10 @@
 <div class="check">
   <header class="head">
     <div>
-      <div class="kicker">Checking · {Math.min(session.at + 1, session.ids.length)} of {session.ids.length} · {session.done} checked this run</div>
+      <div class="kicker">
+        {session.mode === 'unchecked' ? 'Checking' : session.mode === 'verify' ? 'Verifying' : 'To-dos'} ·
+        {Math.min(session.at + 1, session.ids.length)} of {session.ids.length} · {session.done} marked this run
+      </div>
       {#if song}
         <h2>{song.title} <span>— {song.artist}</span></h2>
       {:else if session.finished}
@@ -333,7 +358,7 @@
 
   {#if session.finished}
     <section class="card">
-      <p>That's every song in this run. {session.done} {session.done === 1 ? 'song is' : 'songs are'} in the bundle, marked checked.</p>
+      <p>That's every song in this run. {session.done} {session.done === 1 ? 'song is' : 'songs are'} in the bundle, marked.</p>
       <p class="muted small">Download the bundle from the Bundle tab and push it with <code>npm run add-songs</code>.</p>
       <div class="row"><button class="primary" onclick={onExit}>Done</button></div>
     </section>
@@ -414,8 +439,29 @@
           <p class="hint">The main video wouldn't play; a backup is playing. Marking it checked makes the backup the main video.</p>
         {/if}
 
+        <div class="todo">
+          <span class="label">Still needs</span>
+          {#each TODO_KINDS as kind (kind)}
+            <button
+              class="chip"
+              class:on={todo.includes(kind)}
+              aria-pressed={todo.includes(kind)}
+              onclick={() => (todo = todo.includes(kind) ? todo.filter((k) => k !== kind) : [...todo, kind])}
+            >
+              {kind === 'video' ? 'A better video' : kind === 'lyrics' ? 'Better lyrics' : 'Parts split'}
+            </button>
+          {/each}
+          <input class="note" bind:value={note} maxlength="300" placeholder="A note for later (optional)" />
+        </div>
+
         <div class="actions">
-          <button class="primary big" disabled={!song} onclick={aligned}>✓ Lines up <kbd>Y</kbd></button>
+          <button class="primary big" disabled={!song} onclick={() => aligned()} title="The lyrics line up: it can be sung. Keeps the to-dos ticked above.">✓ Lines up <kbd>Y</kbd></button>
+          <button
+            class="verify big"
+            disabled={!song || todo.length > 0}
+            onclick={() => aligned('verified')}
+            title={todo.length ? 'Untick the to-dos first: verified means nothing left to do' : 'Perfect as it is: only touched again if a link breaks'}
+          >✓ Verified <kbd>V</kbd></button>
           <button disabled={!song} onclick={edit}>Open in editor <kbd>E</kbd></button>
           <button class="ghost" disabled={!song} onclick={skip}>Skip for now <kbd>S</kbd></button>
         </div>
@@ -547,6 +593,37 @@
     gap: 0.5em;
     padding-top: 0.6em;
     border-top: 1px solid #22223a;
+  }
+  .todo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    align-items: center;
+  }
+  .todo .label {
+    font-size: 0.85em;
+    color: #9a9ab0;
+    margin-right: 0.2em;
+  }
+  .chip {
+    border-radius: 2em;
+    padding: 0.3em 0.8em;
+    font-size: 0.85em;
+  }
+  .chip.on {
+    background: #3a2f10;
+    border-color: #ffcc1a;
+    color: #ffd95a;
+  }
+  .note {
+    flex: 1 1 100%;
+    font-size: 0.9em;
+  }
+  .verify {
+    background: #1d2a1f;
+    border-color: #4f8a5a;
+    color: #a8f0b4;
+    font-weight: 700;
   }
   .big {
     font-size: 1.1em;

@@ -172,14 +172,25 @@ export class Party {
    * playing. Returns null, and changes nothing, for an unknown song or one
    * already queued or playing.
    */
-  add(songId: string, addedBy: string = HOST_DEVICE): QueueEntry | null {
+  add(songId: string, addedBy: string = HOST_DEVICE, singers: string[] = []): QueueEntry | null {
     if (!this.songs.has(songId) || !this.canQueue(songId)) return null;
-    const entry = makeEntry(songId, addedBy);
+    const entry = makeEntry(songId, addedBy, Date.now(), undefined, singers);
     this.queue = [...this.queue, entry];
     prefetchSong(songId);
     this.#changed();
     if (this.#begun && this.phase === 'idle' && !this.held) this.startNext();
     return entry;
+  }
+
+  /** Adds a singer to a song queued together (someone else said yes). False if it's no longer queued. */
+  addSinger(uid: string, name: string): boolean {
+    const entry = this.queue.find((e) => e.uid === uid);
+    if (!entry) return false;
+    if (!entry.singers.includes(name)) {
+      this.queue = this.queue.map((e) => (e.uid === uid ? { ...e, singers: [...e.singers, name] } : e));
+      this.#changed();
+    }
+    return true;
   }
 
   /** A guest takes back a song they added. Only their own: `addedBy` is the phone's verified id. */
@@ -191,16 +202,22 @@ export class Party {
     return 'ok';
   }
 
-  /** The night as one phone sees it: songs only, its own marked, nobody else's. */
-  guestState(guestId: string): GuestState {
+  /**
+   * The night as one phone sees it: songs, its own marked, nobody else's
+   * (singers named only on songs queued together). The link adds the parts
+   * about people: who's online, votes and requests.
+   */
+  guestState(guestId: string): Omit<GuestState, 'people' | 'introVote' | 'incoming' | 'outgoing' | 'notices'> {
     const current = this.current;
     return {
       version: this.version,
       phase: this.phase,
       held: this.held,
-      playing: current ? { songId: current.entry.songId, mine: current.entry.addedBy === guestId } : null,
+      playing: current
+        ? { songId: current.entry.songId, mine: current.entry.addedBy === guestId, singers: current.entry.singers }
+        : null,
       gapEndsAt: this.gapEndsAt,
-      queue: this.queue.map((e) => ({ uid: e.uid, songId: e.songId, mine: e.addedBy === guestId })),
+      queue: this.queue.map((e) => ({ uid: e.uid, songId: e.songId, mine: e.addedBy === guestId, singers: e.singers })),
     };
   }
 

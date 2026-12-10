@@ -11,6 +11,8 @@
   "duration": 182,
   "parts": null,
   "lineParts": null,
-  "checked": false,
+  "status": "unchecked",
+  "todo": [],
+  "note": null,
   "added": "2026-12-09"
 }

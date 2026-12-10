@@ -111,6 +111,8 @@
     2,
     "all"
   ],
-  "checked": true,
+  "status": "checked",
+  "todo": [],
+  "note": null,
   "added": "2026-12-09"
 }

@@ -61,7 +61,8 @@ const index: CatalogIndex = {
       length: song.end ?? song.duration,
       parts: song.parts?.length ?? 0,
       videoId: song.videoId,
-      checked: song.checked,
+      status: song.status,
+      todo: song.todo,
     }),
   ),
 };
@@ -85,7 +86,9 @@ for (const song of songs) {
     parts: song.parts,
     lineParts: song.lineParts,
     duration: song.duration,
-    checked: song.checked,
+    status: song.status,
+    todo: song.todo,
+    note: song.note,
     added: song.added,
   };
   await writeFile(join(outDir, 'songs', `${song.id}.json`), JSON.stringify(play));

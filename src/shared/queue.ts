@@ -1,8 +1,8 @@
 /**
- * The night's queue and what's saved on the laptop. Shared with the phones
- * later (milestone 3), so the shapes live here. The queue lists songs, never
- * people: `addedBy` is a hidden device id, used only so a guest can take
- * back a song they added.
+ * The night's queue and what's saved on the laptop. The queue lists songs,
+ * not who added them: `addedBy` is a hidden device id, used only so a guest
+ * can take back a song they added. The one exception is a song queued
+ * together: its singers chose to be named on it.
  */
 import { z } from 'zod';
 import { SongFix } from './fixes.ts';
@@ -23,6 +23,8 @@ export const QueueEntry = z.strictObject({
   songId: SongId,
   addedBy: z.string().min(1),
   addedAt: z.number(),
+  /** Who's singing it, for a song queued together from the phones; empty otherwise. */
+  singers: z.array(z.string()).default([]),
 });
 export type QueueEntry = z.infer<typeof QueueEntry>;
 
@@ -66,8 +68,14 @@ export type SavedParty = z.infer<typeof SavedParty>;
 
 // ---------------------------------------------------------------- pure queue changes
 
-export function makeEntry(songId: string, addedBy: string, now = Date.now(), uid = randomUid()): QueueEntry {
-  return { uid, songId, addedBy, addedAt: now };
+export function makeEntry(
+  songId: string,
+  addedBy: string,
+  now = Date.now(),
+  uid = randomUid(),
+  singers: string[] = [],
+): QueueEntry {
+  return { uid, songId, addedBy, addedAt: now, singers };
 }
 
 /**

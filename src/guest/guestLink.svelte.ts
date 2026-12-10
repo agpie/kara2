@@ -1,7 +1,7 @@
 /**
  * A phone's end of the link. It joins the night's Trystero room, finds the
  * laptop, says hello, and from then on keeps the latest state the laptop
- * sends. It sends only the three guest commands.
+ * sends. It sends only the guest commands.
  *
  * The laptop is recognised by its verified userId from the QR link, so a
  * phone only ever takes the queue from the real laptop. (A link without
@@ -116,6 +116,24 @@ export class GuestLink {
   /** Takes back a song this phone added. */
   remove(uid: string): Promise<Reply> {
     return this.#send({ type: 'queue.remove', uid });
+  }
+
+  /** Votes to skip the intro of the song playing (or takes the vote back). */
+  skipIntro(want: boolean): Promise<Reply> {
+    return this.#send({ type: 'intro.skip', want });
+  }
+
+  /** Asks other guests (by their handles) to sing a song together. */
+  invite(songId: string, to: string[]): Promise<Reply> {
+    return this.#send({ type: 'invite.create', songId, to });
+  }
+
+  answerInvite(id: string, accept: boolean): Promise<Reply> {
+    return this.#send({ type: 'invite.answer', id, accept });
+  }
+
+  cancelInvite(id: string): Promise<Reply> {
+    return this.#send({ type: 'invite.cancel', id });
   }
 
   // ------------------------------------------------------------ inside

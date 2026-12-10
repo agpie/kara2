@@ -8,7 +8,7 @@
   import { songId } from '../shared/slug.ts';
   import { Songbook } from '../shared/songbook.ts';
   import type { FixResult } from '../shared/songs.ts';
-  import { Bench, CheckSession, type LoadedFix } from './bench.svelte.ts';
+  import { Bench, CheckSession, type CheckMode, type LoadedFix } from './bench.svelte.ts';
   import CheckRoutine from './CheckRoutine.svelte';
   import LrclibSearch from './LrclibSearch.svelte';
   import SongEditor from './SongEditor.svelte';
@@ -30,10 +30,15 @@
   const listed = $derived(query.trim() ? book.search(query, 200) : book.browse('title').flatMap((l) => l.songs));
   const existing = $derived(new Set([...bench.songs.values()].map((s) => `${s.title}|${s.artist}`.toLowerCase())));
   const pendingFixes = $derived(bench.fixes.filter((f) => f.status === 'pending'));
-  const unchecked = $derived.by(() => {
+  /** The songs each kind of check run would go through. */
+  const runs = $derived.by(() => {
     void bench.drafts;
-    return bench.loaded ? bench.uncheckedIds() : [];
+    const none = { unchecked: [], verify: [], todo: [] };
+    if (!bench.loaded) return none as Record<CheckMode, string[]>;
+    return { unchecked: bench.idsFor('unchecked'), verify: bench.idsFor('verify'), todo: bench.idsFor('todo') };
   });
+  const unchecked = $derived(runs.unchecked);
+  const TODO_LABEL = { video: 'needs video', lyrics: 'needs lyrics', parts: 'needs parts' } as const;
 
   onMount(() => {
     void bench.load();
@@ -76,7 +81,9 @@
         duration: null,
         parts: null,
         lineParts: null,
-        checked: false,
+        status: 'unchecked',
+        todo: [],
+        note: null,
         added: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
       },
       true,
@@ -98,9 +105,10 @@
     if (saved) say(`${title} is in the bundle. Download it from the Bundle tab when you're done.`);
   }
 
-  function startChecking() {
-    if (!unchecked.length) return;
-    checking = new CheckSession(unchecked);
+  function startChecking(mode: CheckMode) {
+    const ids = runs[mode];
+    if (!ids.length) return;
+    checking = new CheckSession(mode, ids);
   }
 
   async function loadFixes(event: Event) {
@@ -188,23 +196,30 @@
       {:else}
         <section class="panel">
           <h2>Check songs</h2>
-          <p>
-            {#if unchecked.length}
-              <b>{unchecked.length}</b> {unchecked.length === 1 ? 'song hasn’t' : 'songs haven’t'} been checked yet.
-            {:else}
-              Every song has been checked.
-            {/if}
-          </p>
+          <div class="runs">
+            <div class="run">
+              <div><b>{runs.unchecked.length}</b> unchecked</div>
+              <p class="muted small">New songs. Hidden on the night until they're checked.</p>
+              <button class="primary" disabled={!runs.unchecked.length} onclick={() => startChecking('unchecked')}>Check them</button>
+            </div>
+            <div class="run">
+              <div><b>{runs.verify.length}</b> checked, not verified</div>
+              <p class="muted small">They can be sung. Verify the perfect ones, or note what they still need.</p>
+              <button disabled={!runs.verify.length} onclick={() => startChecking('verify')}>Go through them</button>
+            </div>
+            <div class="run">
+              <div><b>{runs.todo.length}</b> with to-dos</div>
+              <p class="muted small">Checked, but they need a better video, better lyrics or their parts split.</p>
+              <button disabled={!runs.todo.length} onclick={() => startChecking('todo')}>Work through them</button>
+            </div>
+          </div>
           <ol class="steps">
             <li><b>Each song plays from 5 s before its first line.</b> Listen to it come in.</li>
-            <li><b>Lines up?</b> Press <kbd>Y</kbd>. It's marked checked and the next song starts.</li>
+            <li><b>Lines up?</b> <kbd>Y</kbd> marks it checked, keeping any to-dos you've ticked. <kbd>V</kbd> marks it verified: perfect, nothing left to do.</li>
             <li><b>Not quite?</b> Type an offset (62, −1.5 or 1:02) and press <kbd>Enter</kbd> to hear it again, or press <kbd>T</kbd> as the singing starts.</li>
             <li><b>A duet, or a bad video?</b> <kbd>E</kbd> opens it in the editor; you come back here after.</li>
           </ol>
-          <div class="row">
-            <button class="primary" disabled={!unchecked.length} onclick={startChecking}>Start checking</button>
-          </div>
-          <p class="muted small">Checked songs go into the bundle, like any edit. Download it from the Bundle tab when you stop.</p>
+          <p class="muted small">Marked songs go into the bundle, like any edit. Download it from the Bundle tab when you stop. A verified song shows a grey tick in the songbook on the night.</p>
         </section>
       {/if}
     {:else if tab === 'songbook'}
@@ -217,10 +232,14 @@
         <ul class="songs">
           {#each listed as song (song.id)}
             {@const draft = bench.draft(song.id)}
+            {@const standing = bench.standing(song.id)}
             <li>
               <img src={thumb(song.videoId)} alt="" loading="lazy" />
               <span class="s-text"><span class="strong">{song.title}</span><span class="muted">{song.artist}</span></span>
-              {#if draft}<span class="tag">changed in bundle</span>{:else if !song.checked}<span class="tag dim">unchecked</span>{/if}
+              {#if draft}<span class="tag">changed in bundle</span>{/if}
+              {#if standing.status === 'unchecked'}<span class="tag dim">unchecked</span>
+              {:else if standing.status === 'verified'}<span class="tag ok">verified ✓</span>{/if}
+              {#each standing.todo as t (t)}<span class="tag warn">{TODO_LABEL[t]}</span>{/each}
               <button onclick={() => openPublished(song.id)}>Open</button>
             </li>
           {:else}
@@ -299,7 +318,7 @@
               <li>
                 <img src={thumb(d.song.videoId)} alt="" loading="lazy" />
                 <span class="s-text"><span class="strong">{d.song.title}</span><span class="muted">{d.song.artist}</span></span>
-                <span class="tag" class:new={d.kind === 'new'}>{d.kind === 'new' ? 'new' : 'changed'}{d.song.checked ? ' · checked' : ''}</span>
+                <span class="tag" class:new={d.kind === 'new'}>{d.kind === 'new' ? 'new' : 'changed'} · {d.song.status}{d.song.todo.length ? ` · needs ${d.song.todo.join(', ')}` : ''}</span>
                 <span class="row">
                   <button onclick={() => edit(structuredClone($state.snapshot(d.song)), d.kind === 'new')}>Open</button>
                   <button class="ghost danger" onclick={() => bench.removeDraft(d.song.id)}>Remove</button>
@@ -526,6 +545,30 @@ git add catalog/songs && git commit -m "Add songs" && git push</code></pre>
   }
   .tag.dim {
     color: #77778f;
+  }
+  .tag.ok {
+    color: #a8f0b4;
+  }
+  .tag.warn {
+    color: #ffd95a;
+  }
+  .runs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
+    gap: 0.8em;
+  }
+  .run {
+    padding: 0.8em;
+    border-radius: 0.6em;
+    background: #1a1a27;
+    border: 1px solid #26263b;
+    display: grid;
+    gap: 0.4em;
+    align-content: start;
+    justify-items: start;
+  }
+  .run p {
+    margin: 0;
   }
   .file input {
     display: none;

@@ -8,10 +8,31 @@ import { get, set } from 'idb-keyval';
 import { z } from 'zod';
 import { loadIndex, loadPlayFile } from '../shared/catalog.ts';
 import { FixesBundle, SongFix } from '../shared/fixes.ts';
-import { SongFile, type IndexEntry } from '../shared/schema.ts';
+import { SongFile, type IndexEntry, type SongStatus, type Todo } from '../shared/schema.ts';
 import { SONGS_KIND, applyFixToSong, songFromPublished, songsBundleName, type FixResult, type SongsBundle } from '../shared/songs.ts';
 
 const KEY = 'kara2:workbench';
+
+
+/** A song's status and what it still needs. */
+export interface Standing {
+  status: SongStatus;
+  todo: Todo[];
+}
+
+/**
+ * What a run in the Check tab goes through:
+ *   unchecked  new songs, to line up and mark checked (or verified)
+ *   verify     checked songs, to confirm as verified or give to-dos
+ *   todo       checked songs that still need something done
+ */
+export type CheckMode = 'unchecked' | 'verify' | 'todo';
+
+export function inRun(mode: CheckMode, { status, todo }: Standing): boolean {
+  if (mode === 'unchecked') return status === 'unchecked';
+  if (mode === 'verify') return status === 'checked' && todo.length === 0;
+  return status === 'checked' && todo.length > 0;
+}
 
 export type DraftKind = 'new' | 'update';
 
@@ -55,20 +76,21 @@ export class Bench {
     return this.drafts.find((d) => d.song.id === id);
   }
 
-  /** Whether a song's timing has been checked: as it stands in the bundle, else as published. */
-  isChecked(id: string): boolean {
+  /** A song's status and to-dos: as it stands in the bundle, else as published. */
+  standing(id: string): Standing {
     const draft = this.draft(id);
-    if (draft) return draft.song.checked;
-    return this.songs.get(id)?.checked ?? false;
+    if (draft) return { status: draft.song.status, todo: draft.song.todo };
+    const entry = this.songs.get(id);
+    return { status: entry?.status ?? 'unchecked', todo: entry?.todo ?? [] };
   }
 
-  /** Every song, published or in the bundle, that hasn't been checked, by title. */
-  uncheckedIds(): string[] {
+  /** Every song, published or in the bundle, that a check run of this kind goes through, by title. */
+  idsFor(mode: CheckMode): string[] {
     const rows = new Map<string, { title: string; artist: string }>();
     for (const s of this.songs.values()) rows.set(s.id, s);
     for (const d of this.drafts) rows.set(d.song.id, d.song);
     return [...rows.entries()]
-      .filter(([id]) => !this.isChecked(id))
+      .filter(([id]) => inRun(mode, this.standing(id)))
       .sort(([, a], [, b]) =>
         a.title.localeCompare(b.title, 'en', { sensitivity: 'base', numeric: true }) ||
         a.artist.localeCompare(b.artist, 'en', { sensitivity: 'base' }),
@@ -193,14 +215,16 @@ export class Bench {
  * and coming back picks up at the same song.
  */
 export class CheckSession {
+  readonly mode: CheckMode;
   /** The songs to go through, in order, as they were when the run started. */
   readonly ids: string[];
   /** The song being checked now (= ids.length when the run is over). */
   at = $state(0);
-  /** Songs marked as checked in this run. */
+  /** Songs marked checked or verified in this run. */
   done = $state(0);
 
-  constructor(ids: string[]) {
+  constructor(mode: CheckMode, ids: string[]) {
+    this.mode = mode;
     this.ids = ids;
   }
 

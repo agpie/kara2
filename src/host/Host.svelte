@@ -199,7 +199,15 @@
   </div>
 {:else}
   <div class="host" class:quiet={!mouseAwake && !drawerOpen}>
-    <Stage {playback} next={party.next} {joinUrl} code={party.roomCode} {debug} />
+    <Stage
+      {playback}
+      next={party.next}
+      {joinUrl}
+      code={party.roomCode}
+      {debug}
+      singers={party.current?.entry.singers ?? []}
+      nextSingers={party.queue[0]?.singers ?? []}
+    />
     {#if showCard}
       <UpNext {party} {joinUrl} outro={playback.outro} />
     {/if}

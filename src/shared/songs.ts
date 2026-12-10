@@ -79,7 +79,7 @@ export function songsBundleName(date = new Date()): string {
 
 const ORDER = [
   'id', 'title', 'artist', 'videoId', 'altVideoIds', 'lrcId', 'lrcCheck',
-  'offset', 'end', 'duration', 'parts', 'lineParts', 'checked', 'added',
+  'offset', 'end', 'duration', 'parts', 'lineParts', 'status', 'todo', 'note', 'added',
 ] as const;
 
 /**
@@ -126,7 +126,9 @@ export function songFromPublished(entry: IndexEntry, play: PlayFile): SongFile {
     duration: play.duration,
     parts: play.parts,
     lineParts: play.lineParts,
-    checked: play.checked,
+    status: play.status,
+    todo: play.todo,
+    note: play.note,
     added: play.added,
   });
 }

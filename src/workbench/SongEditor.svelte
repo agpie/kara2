@@ -5,7 +5,7 @@
   // ends, then save it into the bundle or discard the changes.
   import { onMount } from 'svelte';
   import { fetchLrclib, lrcCheck, parseLrc, sameCheck, type LrcCheck, type TimedLine } from '../shared/lrc.ts';
-  import { SongFile, DATA_FORMAT, type IndexEntry, type PlayFile } from '../shared/schema.ts';
+  import { SongFile, DATA_FORMAT, SONG_STATUSES, TODO_KINDS, type IndexEntry, type PlayFile, type SongStatus, type Todo } from '../shared/schema.ts';
   import { songId } from '../shared/slug.ts';
   import { parseSeconds, parseVideoId, youtubeSearchUrl } from '../shared/songs.ts';
   import { Playback } from '../host/playback.svelte.ts';
@@ -42,7 +42,9 @@
   let duration = $state<number | null>(start.song.duration);
   let parts = $state<Part[] | null>(start.song.parts ? structuredClone(start.song.parts) : null);
   let lineParts = $state<LinePart[] | null>(start.song.lineParts ? structuredClone(start.song.lineParts) : null);
-  let checked = $state(start.song.checked);
+  let status = $state<SongStatus>(start.song.status);
+  let todo = $state<Todo[]>([...start.song.todo]);
+  let note = $state(start.song.note ?? '');
   let offsetText = $state(String(start.song.offset));
   let offsetFocused = $state(false);
 
@@ -130,7 +132,9 @@
       duration,
       parts: parts ? $state.snapshot(parts).map((p) => ({ name: p.name.trim() || 'Part' })) : null,
       lineParts: lineParts ? $state.snapshot(lineParts) : null,
-      checked,
+      status,
+      todo: status === 'verified' ? [] : TODO_KINDS.filter((k) => todo.includes(k)),
+      note: note.trim() || null,
       added: initial.added,
     };
   }
@@ -200,7 +204,8 @@
       length: song.end ?? song.duration,
       parts: song.parts?.length ?? 0,
       videoId: song.videoId,
-      checked: song.checked,
+      status: song.status,
+      todo: song.todo,
     };
     const play: PlayFile = {
       format: DATA_FORMAT,
@@ -215,7 +220,9 @@
       parts: song.parts,
       lineParts: song.lineParts,
       duration: song.duration,
-      checked: song.checked,
+      status: song.status,
+      todo: song.todo,
+      note: song.note,
       added: song.added,
     };
     previewing = true;
@@ -451,9 +458,37 @@
             <span class="muted small">+ = lyrics later</span>
           </div>
 
-          <label class="checked">
-            <input type="checkbox" bind:checked />
-            <span><b>Checked</b> · the lyrics line up{parts ? ' and the parts are done' : ''}</span>
+          <div class="row">
+            <span class="label">Status</span>
+            <div class="seg">
+              {#each SONG_STATUSES as s (s)}
+                <button class:on={status === s} onclick={() => ((status = s), s === 'verified' && (todo = []))}>
+                  {s === 'unchecked' ? 'Unchecked' : s === 'checked' ? 'Checked' : 'Verified ✓'}
+                </button>
+              {/each}
+            </div>
+            <span class="muted small">
+              {status === 'unchecked' ? 'Hidden on the night.' : status === 'checked' ? 'The lyrics line up: it can be sung.' : 'Perfect: only touched again if a link breaks.'}
+            </span>
+          </div>
+          {#if status !== 'verified'}
+            <div class="row">
+              <span class="label">Still needs</span>
+              {#each TODO_KINDS as kind (kind)}
+                <label class="checked">
+                  <input
+                    type="checkbox"
+                    checked={todo.includes(kind)}
+                    onchange={(e) => (todo = e.currentTarget.checked ? [...todo, kind] : todo.filter((k) => k !== kind))}
+                  />
+                  <span>{kind === 'video' ? 'a better video' : kind === 'lyrics' ? 'better lyrics' : 'parts split'}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+          <label>
+            Note <span class="muted">(for you, in the workbench)</span>
+            <input bind:value={note} maxlength="300" placeholder="e.g. the video has a skit in the middle" />
           </label>
 
           <div class="row">
@@ -701,5 +736,14 @@
   }
   .error {
     color: #ff8f8f;
+  }
+  .seg {
+    display: inline-flex;
+    gap: 0.25em;
+  }
+  .seg button.on {
+    background: #ffcc1a;
+    border-color: #ffcc1a;
+    color: #111;
   }
 </style>

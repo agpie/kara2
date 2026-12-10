@@ -10,7 +10,8 @@ const song = (title: string, artist: string): IndexEntry => ({
   length: 200,
   parts: 0,
   videoId: 'AAAAAAAAAAA',
-  checked: false,
+  status: 'checked',
+  todo: [],
 });
 
 const book = new Songbook([
@@ -51,4 +52,13 @@ test('browse by artist ignores "The"', () => {
   assert.ok(letters.find((l) => l.letter === 'K')?.songs.some((s) => s.artist === 'The Killers'));
   assert.equal(sortKey('The Killers', true), 'killers');
   assert.equal(sortKey('"Weird" Al', true), 'weird" al');
+});
+
+test('a songbook can show only some songs but still find any of them', () => {
+  const hidden = { ...song('Secret', 'Nobody'), status: 'unchecked' as const };
+  const shown = new Songbook([song('Halo', 'Beyoncé'), hidden], (s) => s.status !== 'unchecked');
+  assert.deepEqual(shown.songs.map((s) => s.title), ['Halo']);
+  assert.deepEqual(shown.search('secret'), []);
+  assert.equal(shown.browse('title').flatMap((l) => l.songs).length, 1);
+  assert.equal(shown.get(hidden.id)?.title, 'Secret');
 });

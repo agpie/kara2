@@ -40,16 +40,32 @@ const song: SongFile = SongFile.parse({
   duration: 200,
   parts: [{ name: 'A' }, { name: 'B' }],
   lineParts: [0, 1, 'all', [[0, 0], [9, 1]]],
-  checked: true,
+  status: 'checked',
+  todo: ['video'],
+  note: 'the video has a skit in the middle',
   added: '2026-12-08',
 });
 
-test('offsets have no cap, and checked defaults to false', () => {
+test('offsets have no cap; a new song starts unchecked', () => {
   const longIntro = SongFile.parse({ ...song, offset: 75.3 });
   assert.equal(longIntro.offset, 75.3);
-  const { checked: _, ...older } = song;
-  assert.equal(SongFile.parse(older).checked, false);
-  assert.match(formatSongFile(song), /"lineParts": \[[\s\S]*\],\n {2}"checked": true,\n {2}"added"/);
+  const { status: _s, todo: _t, note: _n, ...bare } = song;
+  const fresh = SongFile.parse(bare);
+  assert.deepEqual([fresh.status, fresh.todo, fresh.note], ['unchecked', [], null]);
+  assert.match(formatSongFile(song), /"lineParts": \[[\s\S]*\],\n {2}"status": "checked",\n {2}"todo": \["video"\],\n {2}"note": "the video has a skit in the middle",\n {2}"added"/);
+});
+
+test('files from before statuses read checked: true as checked and false as unchecked', () => {
+  const { status: _s, todo: _t, note: _n, ...bare } = song;
+  assert.equal(SongFile.parse({ ...bare, checked: true }).status, 'checked');
+  assert.equal(SongFile.parse({ ...bare, checked: false }).status, 'unchecked');
+});
+
+test('a verified song has no to-dos, and a to-do is listed once', () => {
+  assert.ok(SongFile.safeParse({ ...song, status: 'verified', todo: [] }).success);
+  assert.ok(!SongFile.safeParse({ ...song, status: 'verified', todo: ['parts'] }).success);
+  assert.ok(!SongFile.safeParse({ ...song, todo: ['video', 'video'] }).success);
+  assert.ok(!SongFile.safeParse({ ...song, todo: ['singing'] }).success);
 });
 
 test('a song file accepts a split line that ends with everyone, and still rejects a missing part', () => {
@@ -71,9 +87,9 @@ test('song files are written in a fixed, readable shape that parses back', () =>
 });
 
 test('a song file comes back whole from the index row and play file', () => {
-  const entry = { id: song.id, title: song.title, artist: song.artist, length: 200, parts: 2, videoId: song.videoId, checked: true };
+  const entry = { id: song.id, title: song.title, artist: song.artist, length: 200, parts: 2, videoId: song.videoId, status: song.status, todo: song.todo };
   const play = {
-    format: 4 as const,
+    format: 5 as const,
     id: song.id,
     videoId: song.videoId,
     altVideoIds: song.altVideoIds,
@@ -84,7 +100,9 @@ test('a song file comes back whole from the index row and play file', () => {
     parts: song.parts,
     lineParts: song.lineParts,
     duration: song.duration,
-    checked: song.checked,
+    status: song.status,
+    todo: song.todo,
+    note: song.note,
     added: song.added,
   };
   assert.deepEqual(songFromPublished(entry, play), song);
